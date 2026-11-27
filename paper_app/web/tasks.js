@@ -7,6 +7,8 @@ const taskFilter = taskElement("task-filter");
 const taskStatusLabels = {open: "Open", in_progress: "In progress", closed: "Closed"};
 let taskItems = [];
 let editingTask;
+let savingTask = false;
+let staleTask = false;
 
 function taskPart(parent, tag, content) {
   const item = document.createElement(tag);
@@ -17,6 +19,9 @@ function taskPart(parent, tag, content) {
 
 function openTaskEditor(task) {
   editingTask = task;
+  staleTask = false;
+  taskForm.querySelector("button").disabled = false;
+  taskStatus.textContent = "";
   taskForm.reset();
   taskElement("task-details").disabled = Boolean(task && !task.can_manage);
   taskElement("task-editor-title").textContent = task ? `Edit task #${task.id}` : "New task";
@@ -45,7 +50,7 @@ function renderTasks() {
     edit.className = "secondary";
     edit.setAttribute("aria-label", `Edit task #${task.id}`);
     edit.addEventListener("click", () => {
-      if (!taskForm.querySelector("button").disabled) openTaskEditor(task);
+      if (!savingTask) openTaskEditor(task);
     });
     taskPart(row, "p", `${taskStatusLabels[task.status]} · Created by ${task.creator} · ${task.assignee || "Unassigned"}`);
     if (task.due_on) {
@@ -70,6 +75,8 @@ taskElement("new-task").addEventListener("click", () => openTaskEditor());
 taskElement("cancel-task").addEventListener("click", () => { taskForm.hidden = true; });
 taskForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (savingTask || staleTask) return;
+  savingTask = true;
   const fields = taskForm.elements;
   const data = {id: editingTask?.id, revision: editingTask?.revision, status: fields.status.value};
   if (!taskElement("task-details").disabled) {
@@ -84,13 +91,24 @@ taskForm.addEventListener("submit", async event => {
     await api("tasks", data);
     taskForm.hidden = true;
     if (taskFilter.value !== "all") taskFilter.value = data.status === "closed" ? "closed" : "";
-    await loadTasks();
     taskStatus.textContent = "Task saved.";
+    await loadTasks().catch(() => {
+      taskStatus.textContent = "Task saved. Reload the page to refresh the task list.";
+    });
   } catch (error) {
     taskStatus.textContent = error.message;
-    if (error.status === 409) await loadTasks().catch(() => {});
+    if (error.status === 409) {
+      staleTask = true;
+      try {
+        await loadTasks();
+        taskStatus.textContent = "This task changed. Copy any edits you want to keep, then reopen the task from the list. It may be under a different filter.";
+      } catch {
+        taskStatus.textContent = "This task changed. Copy any edits you want to keep, then reload the page to get the current task.";
+      }
+    }
   } finally {
-    submit.disabled = false;
+    savingTask = false;
+    submit.disabled = staleTask;
     taskElement("new-task").disabled = false;
   }
 });
