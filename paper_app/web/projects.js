@@ -4,6 +4,7 @@ const byId = id => document.getElementById(id);
 const status = byId("project-status");
 const picker = byId("project-picker").elements.project;
 const edit = byId("project-edit");
+const saveProject = edit.querySelector("button");
 const link = byId("project-link");
 const tokenForm = byId("git-token-form");
 const branchPicker = byId("project-browser-branch");
@@ -48,6 +49,7 @@ function options(field, records, placeholder) {
 
 function showProject(project) {
   current = project;
+  saveProject.disabled = false;
   ++browserRequest;
   byId("project-detail").hidden = !project;
   byId("project-repository-controls").hidden = !project;
@@ -263,9 +265,14 @@ async function selectProject(id) {
   }
 }
 
-async function loadProjects(id = current?.id) {
+async function loadProjectOptions(id) {
   ({projects} = await api("projects"));
   options(picker, projects, "Choose a project");
+  picker.value = id || "";
+}
+
+async function loadProjects(id = current?.id) {
+  await loadProjectOptions(current?.id);
   await selectProject(id);
 }
 
@@ -295,10 +302,22 @@ submit("new-project", async form => {
   status.textContent = "Project created.";
 });
 submit("project-edit", async form => {
-  const {project} = await api("projects", {action: "edit", id: current.id, revision: current.revision,
-    title: form.elements.title.value, description: form.elements.description.value});
-  await loadProjects(project.id);
+  if (saveProject.disabled) return;
+  let project;
+  try {
+    ({project} = await api("projects", {action: "edit", id: current.id, revision: current.revision,
+      title: form.elements.title.value, description: form.elements.description.value}));
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    saveProject.disabled = true;
+    status.textContent = "This project changed. Copy any edits you want to keep, then refresh the project.";
+    return;
+  }
+  showProject(project);
   status.textContent = "Project saved.";
+  await loadProjectOptions(project.id).catch(() => {
+    status.textContent = "Project saved. Refresh to update the project list.";
+  });
 });
 submit("project-link", async form => {
   const {project} = await api("projects", {action: "link_experiment", id: current.id,
@@ -326,7 +345,7 @@ submit("git-token-form", async form => {
 });
 window.addEventListener("popstate", () => {
   const id = new URLSearchParams(location.search).get("id");
-  if (current && String(current.id) === id) showProject(current);
+  if (current && String(current.id) === id && !saveProject.disabled) showProject(current);
   else run(() => selectProject(id));
 });
 picker.addEventListener("change", () => run(async () => {
