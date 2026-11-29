@@ -359,3 +359,59 @@ test('run edit conflicts keep the form open and block writes with the stale revi
   await form.fire('submit');
   assert.deepEqual(calls.filter(call => call.route === 'experiment-runs').map(call => call.data.revision), [1]);
 });
+
+for (const upload of [false, true]) {
+  test(`artifact ${upload ? 'upload' : 'description'} conflict preserves the draft across reload`, async () => {
+    const {get, calls, next, select} = await setup();
+    const experiment = result(1);
+    const initial = next('experiment-detail?id=1');
+    const opening = select(1);
+    initial.resolve(experiment);
+    await opening;
+    get('edit-experiment').fire('click');
+
+    const form = get('item-form');
+    const file = {name: 'draft.csv'};
+    form.elements.id.value = '9';
+    form.elements.revision.value = '1';
+    form.elements.description.value = 'My artifact draft';
+    form.elements.file.files = upload ? [file] : [];
+
+    const route = upload ? '/api/research-upload' : 'research-items';
+    const conflict = next(route);
+    const saving = form.fire('submit');
+    if (upload) {
+      conflict.resolve({ok: false, status: 409, json: async () => ({error: 'Artifact changed.'})});
+    } else {
+      conflict.reject(Object.assign(new Error('Artifact changed.'), {status: 409}));
+    }
+    await saving;
+    assert.equal(form.querySelector('button').disabled, true);
+    await form.fire('submit');
+    assert.equal(calls.filter(call => call.route === route).length, 1);
+
+    const latest = next('experiment-detail?id=1');
+    const reloading = get('retry-experiment-load').fire('click');
+    latest.resolve({...experiment, items: [{id: 9, revision: 2, title: 'Updated elsewhere', versions: []}]});
+    await reloading;
+    assert.equal(form.hidden, false);
+    assert.equal(form.elements.description.value, 'My artifact draft');
+    assert.equal(form.elements.file.files[0], upload ? file : undefined);
+    assert.match(get('items').children[0].children[1].textContent, /revision 2/);
+    assert.match(get('status').textContent, /Artifact draft kept/);
+
+    form.elements.revision.value = '2';
+    const retry = next(route);
+    const refresh = next('experiment-detail?id=1');
+    const resaving = form.fire('submit');
+    retry.resolve(upload ? {ok: true, json: async () => ({id: 9})} : {id: 9});
+    refresh.resolve(experiment);
+    await resaving;
+    const writes = calls.filter(call => call.route === route);
+    assert.equal(writes.length, 2);
+    const payload = upload ? JSON.parse(decodeURIComponent(writes[1].options.headers['X-Research-Metadata'])) : writes[1].data;
+    assert.equal(payload.id, 9);
+    assert.equal(payload.revision, 2);
+    assert.equal(payload.description, 'My artifact draft');
+  });
+}
