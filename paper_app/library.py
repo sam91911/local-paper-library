@@ -166,6 +166,8 @@ def initialize(path):
             ("comments", "goal_id", "INTEGER REFERENCES research_goals(id)"),
             ("comments", "scheduled_at", "INTEGER"),
             ("research_goals", "audience", goals.AUDIENCE_COLUMN),
+            ("physical_proposals", "claimed_by_id", "INTEGER REFERENCES accounts(id)"),
+            ("physical_proposals", "results", "TEXT"),
         ):
             if name not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")

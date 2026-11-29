@@ -170,15 +170,25 @@ def proposals(db, account, *, proposal_id=None):
     result = []
     restriction = " AND f.id=?" if proposal_id is not None else ""
     args = (account["id"],) * 3 + ((proposal_id,) if proposal_id is not None else ())
-    rows = db.execute(f"""SELECT f.*,p.owner_id AS project_owner,m.access FROM physical_proposals f
+    rows = db.execute(f"""SELECT f.*,p.owner_id AS project_owner,m.access,a.username AS claimed_by FROM physical_proposals f
+                          LEFT JOIN accounts a ON a.id=f.claimed_by_id
                           LEFT JOIN projects p ON p.id=f.project_id
                           LEFT JOIN project_members m ON m.project_id=p.id AND m.account_id=?
                           WHERE ((f.project_id IS NULL AND f.owner_id=?) OR p.owner_id=? OR m.access IS NOT NULL)
                           {restriction} ORDER BY f.id DESC""", args)
     for row in rows:
-        editable = (row["project_id"] is None or row["project_owner"] == account["id"] or row["access"] == "write")
-        result.append({"id": row["id"], "title": row["title"], "project_id": row["project_id"], "status": "proposed",
-                       "revision": row["revision"], "editable": editable, **json.loads(row["plan"])})
+        project_work = row["project_id"] is not None
+        human = account["role"] in ("user", "member")
+        state = "completed" if row["results"] is not None else "claimed" if row["claimed_by_id"] else "proposed"
+        editable = state == "proposed" and (
+            not project_work or row["project_owner"] == account["id"] or row["access"] == "write"
+        )
+        result.append({"id": row["id"], "title": row["title"], "project_id": row["project_id"], "status": state,
+                       "revision": row["revision"], "editable": editable,
+                       "can_claim": project_work and human and state == "proposed",
+                       "can_submit_results": project_work and human and state == "claimed"
+                       and row["claimed_by_id"] == account["id"],
+                       "claimed_by": row["claimed_by"], "results": row["results"], **json.loads(row["plan"])})
     return {"proposals": result}
 
 
@@ -186,6 +196,11 @@ def save_proposal(db, account, data):
     proposal_id = data.get("id")
     if proposal_id is not None and (type(proposal_id) is not int or not 0 < proposal_id < 2**63):
         raise ValueError("Choose a proposal.")
+    action = data.get("action")
+    if action in ("claim", "submit_results"):
+        return update_proposal_execution(db, account, proposal_id, data, action)
+    if action is not None:
+        raise ValueError("Choose a physical experiment action.")
     project_id = data.get("project_id")
     if project_id is not None:
         scope(db, account, project_id, writing=True)
@@ -203,6 +218,39 @@ def save_proposal(db, account, data):
             raise sharing.EditConflict("The proposal changed. Reload it before saving.")
         if project_id != existing[0]["project_id"]:
             raise ValueError("Keep the existing project association when editing a proposal.")
-        db.execute("UPDATE physical_proposals SET title=?,plan=?,revision=revision+1 WHERE id=?",
-                   (title, json.dumps(plan), proposal_id))
+        changed = db.execute(
+            "UPDATE physical_proposals SET title=?,plan=?,revision=revision+1 WHERE id=? AND revision=?",
+            (title, json.dumps(plan), proposal_id, data["revision"]),
+        )
+        if not changed.rowcount:
+            raise sharing.EditConflict("The proposal changed. Reload it before saving.")
+    return proposals(db, account, proposal_id=proposal_id)
+
+
+
+def update_proposal_execution(db, account, proposal_id, data, action):
+    if proposal_id is None or type(data.get("revision")) is not int:
+        raise ValueError("Choose a proposal and its current revision.")
+    entries = proposals(db, account, proposal_id=proposal_id)["proposals"]
+    if not entries:
+        raise sharing.AccessDenied
+    proposal = entries[0]
+    revision = data["revision"]
+    if revision != proposal["revision"]:
+        raise sharing.EditConflict("The proposal changed. Reload it before continuing.")
+    if action == "claim" and proposal["can_claim"]:
+        changed = db.execute(
+            "UPDATE physical_proposals SET claimed_by_id=?,revision=revision+1 WHERE id=? AND revision=?",
+            (account["id"], proposal_id, revision),
+        )
+    elif action == "submit_results" and proposal["can_submit_results"]:
+        results = experiments.validate_text(data.get("results"), "measurement data", 12000, required=True)
+        changed = db.execute(
+            "UPDATE physical_proposals SET results=?,revision=revision+1 WHERE id=? AND revision=?",
+            (results, proposal_id, revision),
+        )
+    else:
+        raise sharing.AccessDenied
+    if not changed.rowcount:
+        raise sharing.EditConflict("The proposal changed. Reload it before continuing.")
     return proposals(db, account, proposal_id=proposal_id)

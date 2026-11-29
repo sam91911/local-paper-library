@@ -35,7 +35,21 @@ function editProposal(proposal) {
   form.elements.title.focus();
 }
 
-async function loadProposals() {
+async function updateExecution(proposal, action, fields = {}) {
+  if (busy) return;
+  busy = true;
+  try {
+    await api("physical-proposals", {action, id: proposal.id, revision: proposal.revision, ...fields});
+    await loadProposals(proposal.id);
+    status.textContent = action === "claim" ? "Physical experiment claimed." : "Measurement data submitted.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy = false;
+  }
+}
+
+async function loadProposals(openId) {
   const {proposals} = await api("physical-proposals");
   const list = byId("physical-proposal-list");
   list.replaceChildren();
@@ -43,7 +57,9 @@ async function loadProposals() {
   if (!visible.length) add(list, "li", "No physical experiment proposals.");
   for (const proposal of visible) {
     const detail = add(add(list, "li"), "details");
-    add(detail, "summary", `${proposal.title} · Proposed`);
+    detail.open = proposal.id === openId;
+    const state = {proposed: "Proposed", claimed: "Claimed", completed: "Completed"}[proposal.status];
+    add(detail, "summary", `${proposal.title} · ${state}`);
     if (proposal.project_id) {
       add(detail, "a", projects.find(item => item.id === proposal.project_id)?.title || "Project").href =
         `/projects?id=${proposal.project_id}`;
@@ -51,6 +67,29 @@ async function loadProposals() {
     for (const [field, title] of Object.entries(labels)) {
       add(detail, "strong", title);
       add(detail, "p", proposal[field]).className = "goal-brief-text";
+    }
+    if (proposal.claimed_by) add(detail, "p", `Claimed by ${proposal.claimed_by}`);
+    if (proposal.results !== null) {
+      add(detail, "strong", "Measurement data");
+      add(detail, "p", proposal.results).className = "goal-brief-text";
+    }
+    if (proposal.can_claim) {
+      const claim = add(detail, "button", "Claim experiment");
+      claim.type = "button";
+      claim.addEventListener("click", () => updateExecution(proposal, "claim"));
+    }
+    if (proposal.can_submit_results) {
+      const resultForm = add(detail, "form");
+      const label = add(resultForm, "label", "Measurement data");
+      const input = add(label, "textarea");
+      input.required = true;
+      input.maxLength = 12000;
+      input.rows = 6;
+      add(resultForm, "button", "Submit measurement data");
+      resultForm.addEventListener("submit", event => {
+        event.preventDefault();
+        updateExecution(proposal, "submit_results", {results: input.value});
+      });
     }
     if (proposal.editable) {
       const edit = add(detail, "button", "Edit proposal");

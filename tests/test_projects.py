@@ -100,6 +100,33 @@ class ProjectTests(unittest.TestCase):
         self.share("reader", "none")
         self.assertEqual(self.api(path, user="reader")["proposals"], [])
 
+    def test_human_project_member_claims_and_submits_physical_results(self):
+        self.share("agent", "write")
+        self.share("reader", "read")
+        path = "/api/physical-proposals"
+        fields = {field: field.replace("_", " ") for field in projects.PLAN_FIELDS}
+        proposal = self.api(path, {"project_id": self.project["id"], "title": "Measure temperature", **fields},
+                            user="agent")["proposals"][0]
+        claim = {"action": "claim", "id": proposal["id"], "revision": proposal["revision"]}
+        self.api(path, claim, user="agent", expected=403)
+        claimed = self.api(path, claim, user="reader")["proposals"][0]
+        self.assertEqual((claimed["status"], claimed["claimed_by"]), ("claimed", "reader"))
+        self.assertTrue(claimed["can_submit_results"])
+        self.assertFalse(claimed["editable"])
+        self.api(path, claim, expected=409)
+        submission = {**claim, "action": "submit_results", "revision": claimed["revision"],
+                      "results": "trial,temperature_c\n1,21.3"}
+        self.api(path, submission, expected=403)
+        self.share("reader", "none")
+        self.api(path, submission, user="reader", expected=403)
+        self.share("reader", "read")
+        self.api(path, {**submission, "results": ""}, user="reader", expected=400)
+        saved = self.api(path, submission, user="reader")["proposals"][0]
+        self.assertEqual((saved["status"], saved["results"]), ("completed", submission["results"]))
+        self.assertFalse(saved["can_submit_results"])
+        self.api(path, submission, user="reader", expected=409)
+        self.assertEqual(self.api(path, user="agent")["proposals"][0]["results"], submission["results"])
+
     def test_browser_reads_tree_and_history_with_project_access(self):
         project_id = self.project["id"]
         route = f"/api/project-browser?id={project_id}"

@@ -174,7 +174,9 @@ PROJECT_DETAIL = obj({"project": obj({**PROJECT_SUMMARY["properties"], "git_path
 PHYSICAL_PLAN = {key: STRING for key in ("procedure", "equipment", "procurement", "estimated_cost",
                                          "duration", "measurement", "expected_data")}
 PHYSICAL_LIST = obj({"proposals": array(obj({"id": ID, "title": STRING, "project_id": nullable(ID),
-                      "revision": ID, "editable": BOOLEAN, "status": enum("proposed"), **PHYSICAL_PLAN}))})
+                      "revision": ID, "editable": BOOLEAN, "status": enum("proposed", "claimed", "completed"),
+                      "can_claim": BOOLEAN, "can_submit_results": BOOLEAN,
+                      "claimed_by": nullable(STRING), "results": nullable(STRING), **PHYSICAL_PLAN}))})
 GIT_TOKEN_KIND = enum("projects", "experiments", "documents")
 GIT_TOKEN_ACCESS = enum("read", "write")
 GIT_TOKEN_LIST = obj({"tokens": array(obj({"id": STRING, "kind": GIT_TOKEN_KIND, "resource_id": ID,
@@ -314,10 +316,15 @@ PATHS = {
     "/api/physical-proposals": {
         "get": operation("Read physical experiment proposals", PHYSICAL_LIST,
                          params=(param("id", ID),), security=RESEARCH_AUTH),
-        "post": operation("Create or revise a physical experiment proposal",
+        "post": operation("Create, revise, claim, or submit results for a physical experiment proposal",
             acknowledgement("proposals", **PHYSICAL_LIST["properties"]),
-            body=obj({"id": ID, "revision": ID, "project_id": nullable(ID), "title": STRING, **PHYSICAL_PLAN},
-                     ("title", *PHYSICAL_PLAN)), security=RESEARCH_AUTH),
+            body={"oneOf": [
+                obj({"id": ID, "revision": ID, "project_id": nullable(ID), "title": STRING, **PHYSICAL_PLAN},
+                    ("title", *PHYSICAL_PLAN)),
+                obj({"action": enum("claim"), "id": ID, "revision": ID}, ("action", "id", "revision")),
+                obj({"action": enum("submit_results"), "id": ID, "revision": ID, "results": STRING},
+                    ("action", "id", "revision", "results")),
+            ]}, security=RESEARCH_AUTH),
     },
     "/api/git-tokens": {
         "get": operation("List your active repository-scoped Git tokens", GIT_TOKEN_LIST, security=RESEARCH_AUTH),
