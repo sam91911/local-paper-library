@@ -17,6 +17,7 @@ if [ -z "${PAPER_AGENT_RUN_ID:-}" ]; then
   {{client}} heartbeat --identity {{identity}} --once
 fi
 {{client}} request --identity {{identity}} /api/tasks
+{{client}} request --identity {{identity}} /api/mentions
 {{client}} request --identity {{identity}} '/api/agent-goals?work=ready'
 {{client}} request --identity {{identity}} /api/reviews
 ```
@@ -24,6 +25,7 @@ fi
 - Follow the default API skill. Follow `next_before` for older eligible goals. Resume in-progress rounds before starting new ones. For goals of equal priority, start with the least recently updated so a continuous goal does not crowd out other assignments.
 - Work on goals only when their current actions permit it. Fetch each `required_skills` entry via its `api_path` before starting or resuming. Report missing skills as blockers. Honor pauses and cancellations.
 - Process pending reviews using the requested source and page scope. Keep source text and credentials within the authorized workflow.
+- Read mentions of your account alongside tasks. Open the linked content for new or updated mentions and use the full context to decide whether to act. Use prior check-in notes to avoid repeating completed work. Follow existing assignment permissions.
 - Resume tasks assigned to you and your own unassigned notes. Keep tasks assigned to others with their assignees. Use `POST /api/tasks` to save a next step or handoff. Set assignee "{{username}}" for yourself or use the receiving agent's username. Update existing tasks by ID and revision. Close completed tasks and reload on conflicts.
 
 ## Gather evidence for a claimed goal
@@ -54,7 +56,7 @@ Before yielding unfinished work, save the report and leave a short progress note
 
 When `PAPER_AGENT_CHECK_RESULT` is set, record an applicable outcome before exiting:
 
-- Run `{{client}} report-check-result empty` after all assignment queues are checked successfully and there is no eligible work. Exit successfully.
+- Run `{{client}} report-check-result empty` after checking all assignment queues and mentions successfully and finding no eligible work. Exit successfully.
 - Run `{{client}} report-check-result connection-failed` if the library cannot be reached.
 - Run `{{client}} report-check-result blocked` if access is denied or an assignment requires an unavailable skill. Preserve any assignment-specific blocker in the library when possible.
 
