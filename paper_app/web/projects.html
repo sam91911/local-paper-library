@@ -78,8 +78,15 @@
           <label>Branch <select id="project-browser-branch"></select></label>
           <details class="repository-clone toolbar-menu">
             <summary>Clone</summary>
-            <label>HTTPS clone URL <input id="project-clone-url" readonly></label>
-            <button type="button" id="project-copy-clone" class="secondary">Copy clone command</button>
+            <label>HTTP(S) clone URL <input id="project-clone-url" readonly></label>
+            <p>Use your Library username and a project Git token as the password.</p>
+            <button type="button" id="project-copy-clone" class="secondary">Copy HTTP(S) command</button>
+            <div id="project-ssh-clone" hidden>
+              <label>SSH clone URL <input id="project-ssh-clone-url" readonly></label>
+              <p>Use the private key matching the project Git SSH key in <a href="/account">Account</a>.</p>
+              <button type="button" id="project-copy-ssh-clone" class="secondary">Copy SSH command</button>
+            </div>
+            <p id="project-ssh-unavailable" hidden>SSH cloning requires a Git SSH listener configured by your administrator.</p>
           </details>
         </div>
     </div>

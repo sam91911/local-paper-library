@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import vm from "node:vm";
 
+const cloneSource = readFileSync(new URL("../paper_app/web/api.js", import.meta.url), "utf8");
 const source = readFileSync(new URL("../paper_app/web/projects.js", import.meta.url), "utf8");
 
 test("project edits preserve a conflicted draft and distinguish saving from refresh", async () => {
@@ -79,4 +80,57 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.deepEqual(revisions, [1, 2]);
   assert.equal(control("project-description").textContent, "My draft");
   assert.match(status.textContent, /^Project saved\. Refresh/);
+});
+
+test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
+  const controls = new Map();
+  const copied = [];
+  function element() {
+    return {
+      elements: {title: {}, description: {}, project: {}, experiment: {}, kind: {}, resource_id: {}},
+      classList: {toggle() {}},
+      listeners: {},
+      setAttribute() {},
+      querySelector() { return element(); },
+      addEventListener(type, listener) { this.listeners[type] = listener; },
+      replaceChildren() {},
+      append() {},
+    };
+  }
+  function control(id) {
+    if (!controls.has(id)) controls.set(id, element());
+    return controls.get(id);
+  }
+  control("project-picker").elements.project = element();
+  control("project-link").elements.experiment = element();
+  const ssh = "ssh://paper-library@ssh.example:2222/git/projects/2.git";
+  let project = {id: 2, title: "Research", access: "read", git_path: "/git/projects/2.git",
+    git_ssh_url: ssh, default_branch: "main", branches: {main: "abc", "experiment/7": "def"}, experiments: []};
+  const location = {search: "?id=2&branch=experiment/7", hash: "", origin: "https://library.example"};
+  const fetch = async url => {
+    const responses = {"/api/account": {account: {id: 1}}, "/api/experiments": {experiments: []},
+      "/api/git-tokens": {tokens: []}, "/api/projects": {projects: [project]},
+      "/api/projects?id=2": {project}};
+    const response = responses[url];
+    return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
+  };
+  vm.runInNewContext(cloneSource + "\n" + source, {document: {getElementById: control, createElement: element},
+    window: element(), fetch, location, URLSearchParams,
+    navigator: {clipboard: {writeText: async command => copied.push(command)}}});
+  await new Promise(setImmediate);
+  assert.equal(control("project-clone-url").value, location.origin + project.git_path);
+  assert.equal(control("project-ssh-clone").hidden, false);
+  assert.equal(control("project-ssh-clone-url").value, ssh);
+  await control("project-copy-clone").listeners.click();
+  await control("project-copy-ssh-clone").listeners.click();
+  assert.deepEqual(copied, [
+    'git clone --branch experiment/7 "https://library.example/git/projects/2.git"',
+    `git clone --branch experiment/7 "${ssh}"`,
+  ]);
+
+  project = {...project, git_ssh_url: undefined};
+  await control("project-refresh").listeners.click();
+  assert.equal(control("project-ssh-clone").hidden, true);
+  assert.equal(control("project-ssh-unavailable").hidden, false);
+  assert.equal(control("project-ssh-clone-url").value, "");
 });

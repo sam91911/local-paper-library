@@ -66,6 +66,9 @@ function showProject(project) {
   deletion.hidden = project.access !== "owner";
   deletion.open = false;
   byId("project-clone-url").value = location.origin + project.git_path;
+  byId("project-ssh-clone-url").value = project.git_ssh_url || "";
+  byId("project-ssh-clone").hidden = !project.git_ssh_url;
+  byId("project-ssh-unavailable").hidden = Boolean(project.git_ssh_url);
   tokenForm.elements.kind.value = "projects";
   tokenForm.elements.resource_id.value = project.id;
   edit.hidden = project.access === "read";
@@ -363,8 +366,15 @@ byId("project-delete").addEventListener("click", () => run(async () => {
   await loadTokens();
   status.textContent = "Project deleted.";
 }));
-byId("project-copy-clone").addEventListener("click", () =>
-  copyCloneCommand("projects", current.id, status, branchPicker.value === current.default_branch ? "" : branchPicker.value));
+function copyProjectClone(sshUrl) {
+  const branch = branchPicker.value === current.default_branch ? "" : branchPicker.value;
+  return copyCloneCommand("projects", current.id, status, branch, sshUrl);
+}
+
+byId("project-copy-clone").addEventListener("click", () => copyProjectClone());
+byId("project-copy-ssh-clone").addEventListener("click", () => {
+  if (current?.git_ssh_url) return copyProjectClone(current.git_ssh_url);
+});
 
 run(async () => {
   if (location.hash === "#physical-proposals") {

@@ -58,9 +58,9 @@ sudo systemctl enable --now paper-library-git.service
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Publish the SSH port alongside the web origin and share the host key fingerprint. Use a different Git SSH listener and config for each isolated workspace. [OpenSSH configuration documentation](https://man.openbsd.org/sshd_config)
+Set `PAPER_GIT_SSH_ORIGIN=ssh://paper-library@papers.example.org:2222` in the web service environment and restart the web service to show SSH clone URLs in **Projects → Clone**. Set it to the publicly reachable listener for this workspace. Publish the SSH port alongside the web origin and share the host key fingerprint. Use a different Git SSH listener and config for each isolated workspace. [OpenSSH configuration documentation](https://man.openbsd.org/sshd_config)
 
-提供 SSH 連接埠、網頁網址與主機金鑰指紋。每個隔離工作區應有各自的 Git SSH 監聽服務及設定。
+在網頁服務的環境變數中設定 `PAPER_GIT_SSH_ORIGIN=ssh://paper-library@papers.example.org:2222`，並重新啟動網頁服務，即可在 **Projects → Clone** 顯示 SSH 複製網址。請填入此工作區對外可連線的監聽位址。提供 SSH 連接埠、網頁網址與主機金鑰指紋。每個隔離工作區應有各自的 Git SSH 監聽服務及設定。
 
 ## Project repositories and HTTPS tokens · 專案儲存庫及 HTTPS Token
 

@@ -161,7 +161,7 @@ TASK_FIELDS = {"title": schema("string", maxLength=160), "description": schema("
 
 PROJECT_SUMMARY = obj({"id": ID, "title": STRING, "description": STRING, "revision": ID,
                        "access": enum("owner", "read", "write")})
-PROJECT_DETAIL = obj({"project": obj({**PROJECT_SUMMARY["properties"], "git_path": STRING, "git_revision": ID,
+PROJECT_DETAIL = obj({"project": obj({**PROJECT_SUMMARY["properties"], "git_path": STRING, "git_ssh_url": STRING, "git_revision": ID,
                      "branches": schema("object", additionalProperties=STRING), "default_branch": nullable(STRING),
                      "experiments": array(obj({"id": ID, "title": STRING, "branch": STRING})),
                      "members": array(obj({"username": STRING, "access": enum("read", "write")}))})}, ("project",))

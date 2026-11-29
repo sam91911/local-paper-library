@@ -103,7 +103,24 @@ def public_url(value):
     return f"https://{host}{port}"
 
 
+def git_ssh_origin(value):
+    if not value:
+        return None
+    if not re.fullmatch(r"ssh://[A-Za-z_][A-Za-z0-9_.-]*@(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?/?", value):
+        raise ValueError("Set PAPER_GIT_SSH_ORIGIN to an origin such as ssh://paper-library@papers.example.org:2222.")
+    if urlsplit(value).port == 0:
+        raise ValueError("The Git SSH port must be between 1 and 65535.")
+    return value.rstrip("/")
+
+
 class Handler(BaseHTTPRequestHandler):
+    def project_response(self, result):
+        project = result.get("project")
+        origin = getattr(self.server, "git_ssh_origin", None)
+        if project is not None and origin:
+            project["git_ssh_url"] = origin + project["git_path"]
+        return result
+
     def handle_one_request(self):
         if not getattr(self.server, "request_metrics", False):
             return super().handle_one_request()
@@ -330,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif item_id is None:
                         result = projects.list_projects(db, account)
                     else:
-                        result = projects.detail(db, account, item_id)
+                        result = self.project_response(projects.detail(db, account, item_id))
                 self.send_json(200, result)
             except accounts.SignInRequired:
                 self.send_json(401, {"error": "Sign in to continue."})
@@ -984,7 +1001,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def update(self, db, data):
         if self.path == "/api/projects":
-            return projects.update(db, self.require_account(db), data)
+            return self.project_response(projects.update(db, self.require_account(db), data))
         if self.path == "/api/physical-proposals":
             return projects.save_proposal(db, self.require_account(db), data)
         if self.path == "/api/git-tokens":
@@ -1100,6 +1117,7 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
     with server:
         server.database = database
         server.public_url = external_url
+        server.git_ssh_origin = git_ssh_origin(os.getenv("PAPER_GIT_SSH_ORIGIN"))
         server.invite_only = invite_only
         server.storage_limit = storage_limit
         server.request_metrics = os.getenv("PAPER_REQUEST_METRICS") == "1"

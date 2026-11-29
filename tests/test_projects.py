@@ -10,7 +10,7 @@ from threading import Thread
 from unittest.mock import patch
 
 from paper_app import accounts, experiments, git_push, git_repos, library, projects
-from paper_app.server import Handler
+from paper_app.server import Handler, git_ssh_origin
 from test_skill_api import request
 
 
@@ -57,6 +57,22 @@ class ProjectTests(unittest.TestCase):
         return self.api("/api/git-tokens", {"action": "create", "kind": "projects",
                                            "resource_id": self.project["id"], "access": access, "days": 1},
                         user=user)
+
+    def test_clone_urls_use_the_configured_ssh_listener(self):
+        self.assertNotIn("git_ssh_url", self.api(self.project_route)["project"])
+        origin = git_ssh_origin("ssh://paper-library@[2001:db8::10]:2222/")
+        expected_url = f"{origin}/git/projects/{self.project['id']}.git"
+        edit = {"action": "edit", "id": self.project["id"], "revision": self.project["revision"],
+                "title": "Updated research"}
+        for path, data in ((self.project_route, None), ("/api/projects", edit)):
+            status, result = request(self.database, path, data=data, key=self.keys["owner"],
+                                     git_ssh_origin=origin)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["project"]["git_ssh_url"], expected_url)
+        for invalid in ("https://git.example", "ssh://user:secret@git.example", "ssh://user@git.example:0",
+                        "ssh://user@git.example:65536", "ssh://user@git.example/git"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                git_ssh_origin(invalid)
 
     def test_project_sharing_experiment_and_physical_proposals(self):
         self.api(self.project_route, user="agent", expected=404)

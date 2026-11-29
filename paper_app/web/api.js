@@ -16,12 +16,16 @@ async function api(route, data) {
   return result;
 }
 
-async function copyCloneCommand(kind, id, status, branch = "") {
-  const url = `${location.origin}/git/${kind}/${id}.git`;
+async function copyCloneCommand(kind, id, status, branch = "", sshUrl) {
+  const url = sshUrl || `${location.origin}/git/${kind}/${id}.git`;
   const git = kind === "projects" ? "git" : "git --config-env=http.extraHeader=PAPER_GIT_AUTH";
   const command = `${git} clone${branch ? ` --branch ${branch}` : ""} "${url}"`;
   try {
     await navigator.clipboard.writeText(command);
+    if (sshUrl) {
+      status.textContent = "SSH clone command copied. Use the private key matching your registered project Git SSH key.";
+      return;
+    }
     status.textContent = kind === "projects"
       ? "Clone command copied. Enter your username and Git token when prompted."
       : "Clone command copied. Set PAPER_GIT_AUTH to an Authorization header for your Git token or application key.";
