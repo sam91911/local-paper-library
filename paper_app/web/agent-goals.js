@@ -173,7 +173,7 @@ function showEvents(events, nextBefore, append = false) {
   for (const event of events) {
     const row = add(historyList, "li");
     add(row, "strong", labels[event.action]);
-    add(row, "p", `${event.actor} · ${new Date(event.created * 1000).toLocaleString()}`);
+    add(row, "p", `${event.actor} · ${formatTimestamp(event.created * 1000)}`);
     showResearch(row, event);
   }
   eventCursor = nextBefore;
@@ -305,7 +305,7 @@ function showSchedule() {
   const schedule = schedules.find(item => item.agent === scheduleForm.elements.agent.value);
   if (!schedule) return;
   scheduleForm.elements.interval.value = schedule.interval_seconds;
-  const format = stamp => new Date(stamp * 1000).toLocaleString();
+  const format = stamp => formatTimestamp(stamp * 1000);
   const heartbeat = schedule.last_heartbeat ? format(schedule.last_heartbeat) : "None recorded";
   element("agent-schedule-summary").textContent = `Last heartbeat ${heartbeat} · Next due ${schedule.next_run ? format(schedule.next_run) : "—"} · Consecutive failures ${schedule.failures}`;
   const history = element("agent-schedule-runs");

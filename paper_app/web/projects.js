@@ -236,7 +236,7 @@ function renderBrowser(result, commit) {
     const row = add(history, "li");
     repositoryLink(row, entry.subject || "(no commit message)", {commit: entry.id, view: "files"});
     const date = new Date(entry.date);
-    const byline = add(row, "p", `${entry.id.slice(0, 12)} · ${entry.author} · ${date.toLocaleString()}`, "record-byline");
+    const byline = add(row, "p", `${entry.id.slice(0, 12)} · ${entry.author} · ${formatTimestamp(date)}`, "record-byline");
     byline.title = entry.id;
   }
   previousCommits.disabled = result.previous_offset === null;
@@ -284,7 +284,7 @@ async function loadTokens(result) {
   const list = byId("git-token-list");
   list.replaceChildren();
   for (const token of tokens) {
-    const row = add(list, "li", `${token.kind}/${token.resource_id} · ${token.access} · Expires ${new Date(token.expires * 1000).toLocaleString()}`);
+    const row = add(list, "li", `${token.kind}/${token.resource_id} · ${token.access} · Expires ${formatTimestamp(token.expires * 1000)}`);
     const revoke = add(row, "button", "Revoke");
     revoke.className = "secondary";
     revoke.addEventListener("click", () => run(async () => {

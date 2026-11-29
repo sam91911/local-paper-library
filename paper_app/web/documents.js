@@ -213,7 +213,7 @@ function renderDocumentFeed(item) {
     const link = add(row, "a", entry.title);
     link.href = documentPageUrl(entry.id);
     if (entry.id === item?.id) link.setAttribute("aria-current", "true");
-    add(row, "p", `Shared by ${entry.owner_name} · ${entry.updated} UTC${discussionWorkspace ? ` · Score ${entry.vote_score}` : ""}`);
+    add(row, "p", `Shared by ${entry.owner_name} · ${formatTimestamp(entry.updated)}${discussionWorkspace ? ` · Score ${entry.vote_score}` : ""}`);
     if (entry.tags?.length) add(row, "small", entry.tags.join(" · "));
     if (discussionWorkspace) showSchedule(row, entry.scheduled_at);
   }

@@ -1,12 +1,24 @@
 "use strict";
 
+const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+let responseTimeZone = browserTimeZone;
+
+function formatTimestamp(value) {
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? new Date(value.replace(" ", "T") + "Z")
+    : new Date(value);
+  return date.toLocaleString(undefined, { timeZone: responseTimeZone, timeZoneName: "short" });
+}
+
 async function api(route, data) {
   const options = data === undefined ? {} : {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   };
+  options.headers = { ...options.headers, "Time-Zone": browserTimeZone };
   const response = await fetch(`/api/${route}`, options);
+  responseTimeZone = response.headers?.get("Time-Zone") || browserTimeZone;
   const result = await response.json();
   if (!response.ok) {
     const error = new Error(result.error || "Request failed.");

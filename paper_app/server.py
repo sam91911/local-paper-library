@@ -23,6 +23,7 @@ from pathlib import Path
 from threading import Event, Thread
 from time import perf_counter
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import database as storage
 from . import git_repos, git_tokens, mentions, project_browser, projects, supervisor, tags
@@ -149,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
                 }))
 
     def send_data(self, status, data, content_type="application/json; charset=utf-8", *, filename=None, pdf_download=None,
-                  cookie=None, public_cors=False, remote_catalog=False):
+                  cookie=None, public_cors=False, remote_catalog=False, time_zone=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         if filename:
@@ -161,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if time_zone is not None:
+            self.send_header("Time-Zone", time_zone)
         if public_cors:
             self.send_header("Access-Control-Allow-Origin", "*")
         if content_type == "application/pdf":
@@ -174,7 +177,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def send_json(self, status, data, *, cookie=None):
-        self.send_data(status, json.dumps(data).encode("utf-8"), cookie=cookie)
+        requested = self.headers.get("Time-Zone", "")
+        time_zone = None
+        if re.fullmatch(r"[A-Za-z0-9_+/-]{1,100}", requested):
+            try:
+                time_zone = ZoneInfo(requested).key
+            except (ValueError, ZoneInfoNotFoundError):
+                pass
+        self.send_data(status, json.dumps(data).encode("utf-8"), cookie=cookie, time_zone=time_zone)
 
     def session_token(self):
         return accounts.read_token(self.headers.get("Cookie"))

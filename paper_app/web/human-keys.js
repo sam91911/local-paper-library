@@ -138,7 +138,7 @@ if (accountPage) {
     if (!invitations.length) add(pendingList, "p", "No pending invitations.");
     for (const invitation of invitations) {
       const form = add(pendingList, "form", undefined, "archive-row");
-      const expires = new Date(invitation.expires * 1000).toLocaleString();
+      const expires = formatTimestamp(invitation.expires * 1000);
       add(form, "span", `${invitation.email} · ${roleLabels[invitation.role]} · Expires ${expires}`);
       add(form, "button", "Revoke invitation", "secondary");
       submit(form, async () => {

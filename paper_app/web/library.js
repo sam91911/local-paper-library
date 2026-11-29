@@ -389,7 +389,7 @@ function localSchedule(seconds) {
 function showSchedule(parent, seconds) {
   if (seconds == null) return;
   const date = new Date(seconds * 1000);
-  const time = add(parent, "time", `Scheduled for ${date.toLocaleString()}`, "thread-schedule");
+  const time = add(parent, "time", `Scheduled for ${formatTimestamp(date)}`, "thread-schedule");
   time.dateTime = date.toISOString();
 }
 
@@ -452,7 +452,7 @@ function renderComments(comments, summary, items, host, area, status, onReply) {
     const byline = add(heading, "div");
     add(byline, "strong", author);
     const paper = host.paper_id ? selectedPaper() : null;
-    add(byline, "p", `Updated ${comment.updated} UTC · ${commentAudienceLabel(comment.audience, paper) || "Item access"}`, "comment-time");
+    add(byline, "p", `Updated ${formatTimestamp(comment.updated)} · ${commentAudienceLabel(comment.audience, paper) || "Item access"}`, "comment-time");
     if (comment.parent_id) {
       add(article, "a", "In reply to parent comment", "parent-comment-link").href = `#comment-${comment.parent_id}`;
     }
@@ -1256,11 +1256,11 @@ async function showAIInvitations(before, openGoalAccess) {
     if (!invitations.length) add(history, "p", "No invitations.");
     for (const agent of agents) {
       const last = agent.last_authenticated === null ? "No key sign-in yet" :
-        `Last key sign-in ${new Date(agent.last_authenticated * 1000).toLocaleString()}`;
+        `Last key sign-in ${formatTimestamp(agent.last_authenticated * 1000)}`;
       const inactive = agent.disabled_at !== null;
       const presence = inactive ? "Deactivated" : agent.online ? "Online" : "Offline";
       const beat = agent.last_heartbeat === null ? "No heartbeat yet" :
-        `Last heartbeat ${new Date(agent.last_heartbeat * 1000).toLocaleString()}`;
+        `Last heartbeat ${formatTimestamp(agent.last_heartbeat * 1000)}`;
       const row = add(managed, "div", undefined, "archive-row");
       add(row, "span", `${agent.username} · ${roleLabels[agent.role]} · ${presence} · ${beat} · ${last}`);
       if (inactive) continue;
@@ -1398,7 +1398,7 @@ function showKeys() {
   }
   for (const key of libraryData.keys || []) {
     const form = add(list, "form", undefined, "archive-row");
-    add(form, "span", `${key.label} · ${key.created} UTC`);
+    add(form, "span", `${key.label} · ${formatTimestamp(key.created)}`);
     add(form, "button", "Revoke", "secondary");
     submit(form, async () => {
       try {
@@ -2137,7 +2137,7 @@ async function loadMetricHistory(listing, metric, append = false) {
     }
     for (const record of data.corrections) {
       add(metricHistory, "p",
-        `Revision ${record.revision}${record.removed ? " (removed)" : ""} · ${record.editor} · ${record.created} UTC\n${metricDescription(record)}\nReason: ${record.reason}`,
+        `Revision ${record.revision}${record.removed ? " (removed)" : ""} · ${record.editor} · ${formatTimestamp(record.created)}\n${metricDescription(record)}\nReason: ${record.reason}`,
         "comment-body");
     }
     metricHistoryBefore = data.next_before;

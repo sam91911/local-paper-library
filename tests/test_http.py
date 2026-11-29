@@ -69,6 +69,21 @@ class HttpTests(unittest.TestCase):
     def get(self, route, auth=True):
         return self.request(route, auth)
 
+    def test_json_api_negotiates_request_time_zone(self):
+        status, baseline = self.request("/api/account")
+        self.assertEqual(status, 200)
+        self.assertIsNone(self.response_headers.get("Time-Zone"))
+
+        for zone in ("Asia/Taipei", "America/New_York"):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.request("/api/account", headers={"Time-Zone": zone}), (200, baseline))
+                self.assertEqual(self.response_headers.get("Time-Zone"), zone)
+
+        for zone in ("Invalid/Zone", "../UTC", "/etc/localtime"):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.request("/api/account", headers={"Time-Zone": zone}), (200, baseline))
+                self.assertIsNone(self.response_headers.get("Time-Zone"))
+
     def test_browser_can_set_replace_and_remove_project_ssh_key(self):
         def public_key():
             return Ed25519PrivateKey.generate().public_key().public_bytes(

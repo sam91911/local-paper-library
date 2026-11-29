@@ -148,7 +148,7 @@ function renderGoalDecision(parent, goal, decision) {
   const record = add(parent, "article", undefined, "paper-comment");
   record.id = `goal-decision-${decision.id}`;
   add(record, "strong", `Run #${decision.run_id} · ${outcomeLabels[decision.outcome]} · ${nextLabels[decision.next_step]}`);
-  add(record, "p", `${decision.author_name} · ${decision.created} UTC`, "comment-time");
+  add(record, "p", `${decision.author_name} · ${formatTimestamp(decision.created)}`, "comment-time");
   add(record, "p", decision.rationale, "comment-body");
   const evidence = decision.evidence;
   const measurements = [evidence.baseline, evidence.result].filter(row => row.value)
@@ -174,8 +174,8 @@ function renderGoalBrief(parent, goal, brief, available, manager) {
   const name = brief.stage === "design" ? "Full design brief" : "Feasibility brief";
   add(panel, "summary", `${name} #${brief.id} · ${brief.confirmed ? "Confirmed" : "Draft"}`);
   panel.open = true;
-  add(panel, "p", `Draft by ${brief.author_name} · ${roleLabels[brief.author_role]} · ${brief.created} UTC`);
-  if (brief.confirmed) add(panel, "p", `Confirmed ${brief.confirmed} UTC`);
+  add(panel, "p", `Draft by ${brief.author_name} · ${roleLabels[brief.author_role]} · ${formatTimestamp(brief.created)}`);
+  if (brief.confirmed) add(panel, "p", `Confirmed ${formatTimestamp(brief.confirmed)}`);
   const markdown = add(panel, "pre", brief.markdown);
   markdown.className = "goal-brief-text";
   goalFindingLink(panel, goal.document_id, brief.baseline_id, "Open baseline finding");
@@ -232,7 +232,7 @@ function renderGoal(goal, available, manager) {
   card.id = `goal-${goal.id}`;
   const heading = add(card, "h3", goal.question);
   heading.tabIndex = -1;
-  add(card, "p", `${goal.author_name} · ${roleLabels[goal.author_role]} · ${goal.created} UTC`, "comment-time");
+  add(card, "p", `${goal.author_name} · ${roleLabels[goal.author_role]} · ${formatTimestamp(goal.created)}`, "comment-time");
   add(card, "p", goal.selected ? "Selected" : goal.deferred ? "Set aside" : "Candidate");
   add(card, "h4", "Why it matters now");
   add(card, "p", goal.rationale, "comment-body");
@@ -276,7 +276,7 @@ function renderGoal(goal, available, manager) {
       add(history, "summary", "Priority history");
       const rows = add(history, "ul");
       for (const change of goal.priority_history) {
-        add(rows, "li", `Priority ${change.priority} · ${change.selected ? "Selected" : "Candidate"} · ${change.created} UTC`);
+        add(rows, "li", `Priority ${change.priority} · ${change.selected ? "Selected" : "Candidate"} · ${formatTimestamp(change.created)}`);
       }
     }
   }

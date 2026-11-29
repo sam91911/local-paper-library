@@ -21,7 +21,7 @@
           const excerpt = document.createElement("p");
           excerpt.textContent = item.excerpt;
           const details = document.createElement("small");
-          details.textContent = `${item.author || "Unknown author"} · ${item.updated} UTC`;
+          details.textContent = `${item.author || "Unknown author"} · ${formatTimestamp(item.updated)}`;
           row.append(link, details, excerpt);
           list.append(row);
         }
