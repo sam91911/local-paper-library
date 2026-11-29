@@ -25,13 +25,13 @@ RUN_TIMEOUT = 1800
 def dashboard(db, account):
     return {"schedules": [
         {"agent": row["username"], "interval_seconds": row["interval_seconds"] or 0,
-         "next_run": row["next_run"], "failures": row["failures"] or 0,
+         "next_run": row["next_run"], "failures": row["failures"] or 0, "last_heartbeat": row["last_heartbeat"],
          "runs": [dict(run) for run in db.execute(
              """SELECT started, deadline, finished, success, detail FROM agent_runs
                 WHERE agent_id=? ORDER BY started DESC,id LIMIT 10""", (row["id"],)
          )]}
         for row in db.execute(
-            """SELECT a.id,a.username,s.interval_seconds,s.next_run,s.failures
+            """SELECT a.id,a.username,a.last_heartbeat,s.interval_seconds,s.next_run,s.failures
                FROM ai_operators o JOIN accounts a ON a.id=o.agent_id
                LEFT JOIN agent_schedules s ON s.agent_id=a.id
                WHERE o.operator_id=? AND a.role='ai' AND a.disabled_at IS NULL ORDER BY a.username""",

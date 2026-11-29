@@ -96,10 +96,16 @@ AGENT_RESEARCH = obj({field: schema("string", maxLength=4000)
                      ("findings", "uncertainty", "next_step"))
 AGENT_SCHEDULES = obj({"schedules": array(obj({
     "agent": STRING, "interval_seconds": COUNT, "next_run": nullable(COUNT), "failures": COUNT,
+    "last_heartbeat": nullable(COUNT),
     "runs": array(obj({"started": COUNT, "deadline": COUNT, "finished": nullable(COUNT),
                        "success": nullable(BOOLEAN), "detail": STRING})),
 }))}, ("schedules",))
 AGENT_GOAL_ACTION = enum(*agent_goals.OWNER_ACTIONS, *agent_goals.AGENT_ACTIONS)
+AGENT_GOAL_HANDOFF = obj({
+    "version": schema("integer", enum=[1]), "goal_id": ID, "revision": ID, "actions": array(AGENT_GOAL_ACTION),
+    "latest_requester_direction": nullable(ref("AgentGoalEvent")),
+    "last_submission": nullable(ref("AgentGoalEvent")),
+}, ("version", "goal_id", "revision", "actions", "latest_requester_direction", "last_submission"))
 AGENT_GOAL_REFERENCES = schema("array", maxItems=20, items=obj(
     {"kind": enum(*agent_goals.SOURCE_KINDS), "id": ID,
      "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True}}, ("kind", "id")))
@@ -344,19 +350,20 @@ PATHS = {
             obj({"goals": array(ref("AgentGoal")), "next_before": nullable(ID), "assignable_agents": array(STRING)},
                 ("goals", "next_before", "assignable_agents")),
             obj({"goal": ref("AgentGoal"), "events": array(ref("AgentGoalEvent")), "next_before": nullable(ID),
-                 "last_submission": nullable(ref("AgentGoalEvent")), "last_approval": nullable(ref("AgentGoalEvent"))},
+                 "last_submission": nullable(ref("AgentGoalEvent")), "last_approval": nullable(ref("AgentGoalEvent")),
+                 "handoff": AGENT_GOAL_HANDOFF},
                 ("goal", "events", "next_before")),
         ]}, params=(param("id", ID, description="Goal ID for a detail view."), BEFORE,
                     param("work", enum("ready", "attention"), description="Ready work for AI accounts or the requester review inbox.")),
             description="The requester and allowlisted AI accounts with access to the sources can read a goal. "
                         "The agent and agent_role fields identify the claimant and are null before a claim. "
                         "With id, before pages through older events by revision. Otherwise it pages through goals by ID. "
-                        "Continuous or approval-gated goal details include the latest applicable checkpoint regardless of history pagination.",
+                        "Available goal details include a versioned, permission-filtered handoff independent of history pagination.",
             security=[{"ApplicationKey": []}, {"BrowserSession": []}]),
         "post": operation("Create an agent goal or update its progress",
             acknowledgement("goal", "events", "next_before", goal=ref("AgentGoal"), events=array(ref("AgentGoalEvent")),
                             next_before=nullable(ID), last_submission=nullable(ref("AgentGoalEvent")),
-                            last_approval=nullable(ref("AgentGoalEvent"))),
+                            last_approval=nullable(ref("AgentGoalEvent")), handoff=AGENT_GOAL_HANDOFF),
             body={"oneOf": [
                 {**obj({"action": enum("create"), "request_id": AGENT_GOAL_REQUEST_ID, "agent": STRING,
                      "agents": schema("array", items=STRING, minItems=1, maxItems=50),
@@ -752,7 +759,7 @@ PATHS = {
                 obj({"action": enum("withdraw"), "id": ID}, ("action", "id")),
             ]}, description="The requester can withdraw a pending review. A withdrawn review is removed from the agent queue and cannot accept a result. "
                             "Paper reviews accept an inclusive position–end_page range or whole_pdf with no positions. "
-                            "Set source_format to text to let the assigned agent fetch extracted text."),
+                            "Set source_format to text to let the assigned agent fetch extracted text. Set post to true to share a completed review as a comment with the requester."),
     },
     "/api/skills/default": {"get": operation("Fetch the built-in guide to using the library API",
         obj({"skill": obj({"id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,

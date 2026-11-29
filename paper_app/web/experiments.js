@@ -592,9 +592,18 @@ function submit(form, save, reload, {reloadOnConflict = false} = {}) {
       await reload(result, id);
     } catch (error) {
       if (reloadOnConflict && error.status === 409) await showExperiment(id);
-      if (error.status === 409 && (form === workspaceForm || (form === runForm && editingRun))) {
+      if (error.status === 409 && (form === workspaceForm || (form === runForm && editingRun) || form === itemForm)) {
         revisionConflict = true;
-        setStatus(`${error.message} Copy your draft before loading the latest version.`, () => showExperiment(id));
+        if (form === itemForm) {
+          setStatus(`${error.message} Reload to compare the current revision with your draft.`, async () => {
+            await showExperiment(id);
+            if (displayedExperimentId !== id || !experimentDetail?.can_edit) return;
+            setExperimentEditing(true);
+            setStatus("Artifact draft kept. Review the latest artifact and enter its current revision before saving.");
+          });
+        } else {
+          setStatus(`${error.message} Copy your draft before loading the latest version.`, () => showExperiment(id));
+        }
       } else {
         setStatus(error.message);
       }
@@ -706,7 +715,11 @@ submit(itemForm, async (fields, id) => {
     body: file,
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Upload failed.");
+  if (!response.ok) {
+    const error = new Error(result.error || "Upload failed.");
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }, (_result, id) => showExperiment(id, true));
 

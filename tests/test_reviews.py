@@ -58,7 +58,8 @@ class ReviewAPITests(unittest.TestCase):
         self.assertEqual(self.api(path, cookie=self.cookie)["review"], saved)
         self.assertEqual(self.api("/api/reviews", key=self.reviewer)["reviews"], [])
         discussion = f"/api/document-comments?document_id={self.document}"
-        self.assertEqual(self.api(discussion, cookie=self.cookie)["comments"], [])
+        requester_comments = self.api(discussion, cookie=self.cookie)["comments"]
+        self.assertEqual([row["id"] for row in requester_comments], [saved["comment_id"]])
         comments = self.api(discussion, key=self.reviewer)["comments"]
         self.assertEqual([(row["id"], row["target_position"]) for row in comments], [(saved["comment_id"], 2)])
 
@@ -142,6 +143,12 @@ class ReviewAPITests(unittest.TestCase):
         self.assertEqual(self.api(path, key=self.reviewer)["review"]["thread"], [
             {"id": selected, "body": "Selected"}, {"id": parent, "body": "Parent"},
         ])
+        response = {"action": "complete", "id": job["id"], "status": "complete", "response": "Private review"}
+        self.assertIsNone(self.api("/api/reviews", key=self.reviewer, data=response)["review"]["comment_id"])
+        job = self.create(kind="thread", target_id=selected, position=None, post=True)
+        saved = self.api("/api/reviews", key=self.reviewer, data={**response, "id": job["id"]})["review"]
+        comments = self.api(f"/api/document-comments?document_id={self.document}", cookie=self.cookie)["comments"]
+        self.assertIn((saved["comment_id"], selected), [(row["id"], row["parent_id"]) for row in comments])
 
     def test_review_choices_require_access_to_the_whole_thread(self):
         self.api("/api/documents", cookie=self.cookie, data={

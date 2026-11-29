@@ -180,7 +180,7 @@ function showEvents(events, nextBefore, append = false) {
   moreEvents.hidden = eventCursor === null;
 }
 
-function showGoal({goal, events, next_before, last_submission}) {
+function showGoal({goal, events, next_before, last_submission, handoff}) {
   activeGoal = goal;
   element("agent-goal-empty").hidden = true;
   element("agent-goal-detail").hidden = false;
@@ -221,6 +221,18 @@ function showGoal({goal, events, next_before, last_submission}) {
   if (submission) {
     add(latestRound, "h3", "Latest research submission");
     showResearch(latestRound, submission);
+  }
+  if (handoff) {
+    const panel = add(content, "section");
+    add(panel, "h3", "Research handoff");
+    add(panel, "p", `Revision ${handoff.revision} · ${handoff.actions.map(action => labels[action]).join(", ") || "No actions available"}`);
+    if (handoff.latest_requester_direction) {
+      add(panel, "strong", "Latest requester direction");
+      showResearch(panel, handoff.latest_requester_direction);
+    }
+    const machine = add(panel, "details");
+    add(machine, "summary", "Handoff JSON");
+    add(machine, "pre", JSON.stringify(handoff, null, 2), "goal-brief-text");
   }
   if (goal.attention === "stalled") {
     add(content, "p", "The agent reported the same blocker repeatedly or submitted rounds without new evidence. Add research direction before retrying.");
@@ -294,7 +306,8 @@ function showSchedule() {
   if (!schedule) return;
   scheduleForm.elements.interval.value = schedule.interval_seconds;
   const format = stamp => new Date(stamp * 1000).toLocaleString();
-  element("agent-schedule-summary").textContent = `Next due ${schedule.next_run ? format(schedule.next_run) : "—"} · Consecutive failures ${schedule.failures}`;
+  const heartbeat = schedule.last_heartbeat ? format(schedule.last_heartbeat) : "None recorded";
+  element("agent-schedule-summary").textContent = `Last heartbeat ${heartbeat} · Next due ${schedule.next_run ? format(schedule.next_run) : "—"} · Consecutive failures ${schedule.failures}`;
   const history = element("agent-schedule-runs");
   history.replaceChildren();
   for (const execution of schedule.runs) {

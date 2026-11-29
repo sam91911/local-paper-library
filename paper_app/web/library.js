@@ -1867,6 +1867,7 @@ let agentView = 0;
 let agentPoll;
 let agentPending = false;
 let agentReviewId;
+let refreshReviewComments = false;
 const eligibleAgents = new Map();
 
 function syncAgentPages() {
@@ -1889,6 +1890,7 @@ function syncAgentChoice() {
 
 function showAgentReview(review, view) {
   const pending = review.status === "pending";
+  if (agentPending && review.comment_id) refreshReviewComments = true;
   agentPending = pending;
   agentReviewId = pending ? review.id : undefined;
   agentWithdraw.hidden = !pending;
@@ -1899,7 +1901,7 @@ function showAgentReview(review, view) {
   agentStatus.textContent = pending ? `Waiting for ${review.agent} to pick up review #${review.id}.`
     : review.status === "withdrawn" ? `Review #${review.id} withdrawn.`
     : review.status === "failed" ? "The AI account could not complete the review."
-    : review.comment_id ? "Review complete. A private AI comment was posted." : "Review complete.";
+    : review.comment_id ? "Review complete. A comment was posted at the review target." : "Review complete.";
   if (pending) {
     agentPoll = setTimeout(async () => {
       try {
@@ -1922,6 +1924,7 @@ async function openAgent(kind, id, label, position = "") {
   }
   const view = ++agentView;
   agentTarget = {kind, target_id: id};
+  refreshReviewComments = false;
   element("agent-target").textContent = label;
   element("agent-position-label").textContent = kind === "document" ? "Source line (optional)" : "First PDF page";
   agentPosition.value = String(position || (kind === "paper" ? 1 : ""));
@@ -1929,7 +1932,7 @@ async function openAgent(kind, id, label, position = "") {
   agentWholePDF.checked = false;
   agentSourceFormat.value = "text";
   syncAgentPages();
-  agentPost.checked = false;
+  agentPost.checked = true;
   agentResult.hidden = true;
   agentResult.textContent = "";
   agentStatus.textContent = "";
@@ -1994,6 +1997,11 @@ agentWithdraw.addEventListener("click", async () => {
 agentDialog.addEventListener("close", () => {
   ++agentView;
   clearTimeout(agentPoll);
+  if (!refreshReviewComments) return;
+  if (agentTarget.kind !== "document" && selectedPaper()) void loadPaperComments();
+  if (agentTarget.kind !== "paper" && selectedDocument()) {
+    loadDocumentComments().catch(error => { documentStatus.textContent = error.message; });
+  }
 });
 element("request-agent-review").addEventListener("submit", async event => {
   event.preventDefault();

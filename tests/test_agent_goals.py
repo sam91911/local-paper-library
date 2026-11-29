@@ -153,6 +153,11 @@ class AgentGoalTests(unittest.TestCase):
         self.assertEqual([event["action"] for event in detail["events"]], ["create"])
         self.assertEqual(detail["last_submission"]["note"], "First round complete")
         self.assertEqual(detail["last_approval"]["note"], "Compare the paper's baselines")
+        self.assertEqual(detail["handoff"], {
+            "version": 1, "goal_id": goal["id"], "revision": goal["revision"],
+            "actions": detail["goal"]["actions"], "last_submission": detail["last_submission"],
+            "latest_requester_direction": detail["last_approval"],
+        })
         self.action(goal, "start", user="other", expected=409)
         goal = self.action(goal, "start")["goal"]
         goal = self.action(goal, "finish", user="owner")["goal"]
@@ -252,12 +257,14 @@ class AgentGoalTests(unittest.TestCase):
         evidence = self.document("Evidence", recipients=["worker"])
         goal = self.api(data=self.assignment(sources=[{"kind": "document", "id": source["document_id"]}]))["goal"]
         goal = self.action(goal, "start")["goal"]
-        goal = self.action(goal, "progress", note="Evidence details",
+        goal = self.action(goal, "submit", note="Evidence details",
                            evidence=[{"kind": "document", "id": evidence["document_id"]}])["goal"]
         self.api("/api/documents", data={"document_id": evidence["document_id"], "revision": evidence["revision"],
                                         "title": "Evidence", "markdown": "Private now", "recipients": []})
         path = f"{ROUTE}?id={goal['id']}"
-        recent = self.api(path, user="worker")["events"][0]
+        detail = self.api(path, user="worker")
+        recent = detail["events"][0]
+        self.assertEqual(detail["handoff"]["last_submission"], recent)
         self.assertTrue(recent["redacted"])
         self.assertEqual(recent["note"], "")
         self.api("/api/documents", data={"document_id": source["document_id"], "revision": source["revision"],

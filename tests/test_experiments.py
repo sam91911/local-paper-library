@@ -164,7 +164,11 @@ class ExperimentTests(unittest.TestCase):
             with self.assertRaises(sharing.AccessDenied):
                 experiments.require_item(db, item, cloud)
             experiments.save_item(db, editor, dict(data, id=item, revision=1), b'second')
+            for content in (None, b'stale upload'):
+                with self.assertRaises(sharing.EditConflict):
+                    experiments.save_item(db, editor, dict(data, id=item, revision=1), content)
             versions = db.execute('SELECT id FROM research_versions WHERE item_id=? ORDER BY number', (item,)).fetchall()
+            self.assertEqual(len(versions), 2)
             self.assertEqual(experiments.version_content(db, editor, versions[0]['id'])[1], b'first')
             self.assertEqual(experiments.version_content(db, editor, versions[1]['id'])[1], b'second')
             experiments.set_grants(db, 'experiment', exp, owner, experiments.require_experiment(db, exp, owner), [], [])

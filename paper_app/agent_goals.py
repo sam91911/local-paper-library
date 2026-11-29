@@ -296,12 +296,24 @@ def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_
     )]
     detail = {"goal": goal, "events": events[:PAGE_SIZE],
               "next_before": events[PAGE_SIZE - 1]["revision"] if len(events) > PAGE_SIZE else None}
-    for enabled, key, action in ((goal["continuous"], "last_submission", "submit"),
+    for enabled, key, action in ((True, "last_submission", "submit"),
                                  (goal["require_approval"], "last_approval", "approve")):
         if enabled:
             event = db.execute(EVENT_SELECT + " AND e.action=? ORDER BY e.revision DESC LIMIT 1",
                                (goal_id, action)).fetchone()
             detail[key] = visible_event(db, participants, event) if event is not None else None
+    latest_direction = db.execute(
+        EVENT_SELECT + " AND e.actor_id=? AND e.note<>'' ORDER BY e.revision DESC LIMIT 1",
+        (goal_id, row["requester_id"]),
+    ).fetchone()
+    detail["handoff"] = {
+        "version": 1,
+        "goal_id": goal_id,
+        "revision": goal["revision"],
+        "actions": goal["actions"],
+        "latest_requester_direction": visible_event(db, participants, latest_direction) if latest_direction else None,
+        "last_submission": detail.get("last_submission"),
+    }
     return detail
 
 

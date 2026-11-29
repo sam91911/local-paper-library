@@ -319,7 +319,9 @@ def complete(db, account, data):
         return {"review": summary(row)}
     comment_id = None
     if status == "complete" and row["post"]:
-        comment_id = library.save_comment(db, comment.pop("paper_id", None), response, account, **comment)
+        requester = db.execute("SELECT username FROM accounts WHERE id=?", (row["requester_id"],)).fetchone()
+        comment_id = library.save_comment(db, comment.pop("paper_id", None), response, account,
+                                          recipients=[requester["username"]], **comment)
     db.execute("UPDATE review_requests SET status=?,response=?,comment_id=? WHERE id=?",
                (status, response, comment_id, review_id))
     return read(db, account, review_id=review_id)
