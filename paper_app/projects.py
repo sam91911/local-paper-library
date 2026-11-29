@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import experiments, sharing
+from . import accounts, experiments, sharing, tasks
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS projects (
@@ -94,8 +94,46 @@ def detail(db, account, project_id):
     return {"project": result}
 
 
+def request_merge(db, account, project_id, data):
+    project = scope(db, account, project_id, writing=True)
+    if type(data.get("git_revision")) is not int or data["git_revision"] != project["git_revision"]:
+        raise sharing.EditConflict("The repository changed. Refresh the project before requesting a merge.")
+    refs = json.loads(project["refs"])
+    source, target = data.get("source_branch"), data.get("target_branch")
+    if not valid_branch(source) or not valid_branch(target) or source == target or source not in refs or target not in refs:
+        raise ValueError("Choose two different existing branches.")
+    username = accounts.identity(data.get("username"))
+    agent = db.execute(
+        "SELECT id, username FROM accounts WHERE LOWER(username)=LOWER(?) AND role='ai' AND disabled_at IS NULL",
+        (username,),
+    ).fetchone()
+    if agent is None:
+        raise ValueError("Choose an active agent account.")
+    try:
+        scope(db, agent, project_id, writing=True)
+    except sharing.AccessDenied:
+        raise ValueError("Choose an agent with write access to this project.") from None
+    comment = experiments.validate_text(data.get("comment", ""), "a comment", 8000)
+    description = (
+        f"Project: /projects?id={project_id}\n"
+        f"Source: {source} ({refs[source]})\nTarget: {target} ({refs[target]})\n\n"
+        "Verify current access and branch tips before proceeding. If either tip changed, "
+        "record the change for the requester before attempting the merge. "
+        "Resolve any conflicts and verify the result before publishing.\n\n"
+        f"Requester comment:\n{comment}"
+    )
+    task = tasks.update(db, account, {
+        "title": f"Project {project_id}: merge branches",
+        "description": description,
+        "assignee": agent["username"],
+    })
+    return {"task_id": task["id"]}
+
+
 def update(db, account, data):
     action, project_id = data.get("action"), data.get("id")
+    if action == "request_merge":
+        return request_merge(db, account, project_id, data)
     if action == "create":
         title = experiments.validate_text(data.get("title"), "a title", 160, required=True)
         description = experiments.validate_text(data.get("description", ""), "a description", 20000)
@@ -123,7 +161,6 @@ def update(db, account, data):
                       revision=revision+1,git_revision=git_revision+1 WHERE id=?""", (b"", project_id))
         return {"deleted_project_id": project_id}
     elif action == "share":
-        from . import accounts
         row = scope(db, account, project_id, managing=True)
         member = db.execute("SELECT id FROM accounts WHERE username=? AND disabled_at IS NULL",
                             (accounts.identity(data.get("username")),)).fetchone()

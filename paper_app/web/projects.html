@@ -94,6 +94,17 @@
     <section id="project-detail" class="focus-detail" hidden>
       <h2 id="project-title"></h2>
       <p id="project-description" class="goal-brief-text"></p>
+      <details id="project-merge-panel" hidden>
+        <summary>Request a branch merge</summary>
+        <form id="project-merge" class="experiment-form">
+          <label>Source branch <select name="source_branch" required></select></label>
+          <label>Target branch <select name="target_branch" required></select></label>
+          <label>Agent username <input name="username" required></label>
+          <label>Comment for the agent <textarea name="comment" rows="3" maxlength="8000"></textarea></label>
+          <button>Assign merge task</button>
+        </form>
+        <p id="project-merge-status" role="status"></p>
+      </details>
       <section id="project-browser" aria-labelledby="project-browser-heading">
         <h3 id="project-browser-heading">Repository</h3>
         <p id="project-browser-status" role="status"></p>

@@ -58,6 +58,37 @@ class ProjectTests(unittest.TestCase):
                                            "resource_id": self.project["id"], "access": access, "days": 1},
                         user=user)
 
+    def test_project_merge_request_checks_access_and_queues_exact_branch_tips(self):
+        project_id = self.project["id"]
+        with library.connect(self.database) as db:
+            owner = db.execute("SELECT id,role FROM accounts WHERE username='owner'").fetchone()
+        head = push_initial_project_commit(self.database, project_id, owner)
+        experiment_id = self.api("/api/experiments", {"title": "Project test"})["id"]
+        project = self.api("/api/projects", {
+            "action": "link_experiment", "id": project_id, "experiment_id": experiment_id,
+        })["project"]
+        source = f"experiment/{experiment_id}"
+        request_data = {
+            "action": "request_merge", "id": project_id, "git_revision": project["git_revision"],
+            "source_branch": source, "target_branch": "main", "username": "agent",
+            "comment": "Preserve the baseline output.",
+        }
+        self.share("reader", "read")
+        self.share("agent", "read")
+        self.api("/api/projects", request_data, expected=400)
+        self.share("agent", "write")
+        self.api("/api/projects", request_data, user="reader", expected=403)
+        self.api("/api/projects", {**request_data, "git_revision": 1}, expected=409)
+        self.api("/api/projects", {**request_data, "target_branch": source}, expected=400)
+        self.assertEqual(self.api("/api/tasks", user="agent")["tasks"], [])
+        task_id = self.api("/api/projects", request_data)["task_id"]
+        task, = self.api("/api/tasks", user="agent")["tasks"]
+        self.assertEqual((task["id"], task["assignee"], task["status"]), (task_id, "agent", "open"))
+        self.assertIn(f"Source: {source} ({head})", task["description"])
+        self.assertIn(f"Target: main ({head})", task["description"])
+        self.assertIn("Preserve the baseline output.", task["description"])
+        self.assertEqual(self.api(self.project_route)["project"]["branches"], project["branches"])
+
     def test_clone_urls_use_the_configured_ssh_listener(self):
         self.assertNotIn("git_ssh_url", self.api(self.project_route)["project"])
         origin = git_ssh_origin("ssh://paper-library@[2001:db8::10]:2222/")

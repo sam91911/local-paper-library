@@ -300,9 +300,10 @@ PATHS = {
         "get": operation("List accessible projects or inspect a project", {"oneOf": [
             obj({"projects": array(PROJECT_SUMMARY)}, ("projects",)), PROJECT_DETAIL,
         ]}, params=(param("id", ID),), security=RESEARCH_AUTH),
-        "post": operation("Create, edit, delete, share, or link an experiment to a project",
+        "post": operation("Manage a project, link an experiment, or request an agent merge",
             {"oneOf": [acknowledgement("project", **PROJECT_DETAIL["properties"]),
-                       acknowledgement("deleted_project_id", deleted_project_id=ID)]},
+                       acknowledgement("deleted_project_id", deleted_project_id=ID),
+                       acknowledgement("task_id", task_id=ID)]},
             body={"oneOf": [
                 obj({"action": enum("create"), "title": STRING, "description": STRING}, ("action", "title")),
                 obj({"action": enum("edit"), "id": ID, "revision": ID, "title": STRING, "description": STRING},
@@ -313,6 +314,9 @@ PATHS = {
                     ("action", "id", "username", "access")),
                 obj({"action": enum("link_experiment"), "id": ID, "experiment_id": ID},
                     ("action", "id", "experiment_id")),
+                obj({"action": enum("request_merge"), "id": ID, "git_revision": ID, "username": STRING,
+                     "source_branch": STRING, "target_branch": STRING, "comment": STRING},
+                    ("action", "id", "git_revision", "username", "source_branch", "target_branch")),
             ]}, security=RESEARCH_AUTH),
     },
     "/api/physical-proposals": {
