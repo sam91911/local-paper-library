@@ -157,13 +157,26 @@ def send_heartbeats(client, *, once=False):
         time.sleep(interval)
 
 
+CHECK_RESULTS = {
+    "empty": "Checked in. Assignment queues are empty. Wait for the next check.",
+    "connection-failed": "Check-in connection failed. Check network and library availability.",
+    "blocked": "Check-in blocked by access or a missing skill. Check assignment permissions and required skills.",
+}
+
+
 def run_scheduled_command(command, identity, run_id, timeout):
+    with tempfile.TemporaryDirectory(prefix="paper-agent-check-") as directory:
+        return _run_scheduled_command(command, identity, run_id, timeout, Path(directory) / "result")
+
+
+def _run_scheduled_command(command, identity, run_id, timeout, result_path):
     if timeout <= 0:
         return False, "The run lease expired before the command started."
     try:
         with subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=os.name == "posix",
                               env={**os.environ, "PAPER_AGENT_IDENTITY": str(identity.resolve()),
-                                   "PAPER_AGENT_RUN_ID": run_id}) as process:
+                                   "PAPER_AGENT_RUN_ID": run_id,
+                                   "PAPER_AGENT_CHECK_RESULT": str(result_path)}) as process:
             try:
                 code = process.wait(timeout=timeout)
             except (KeyboardInterrupt, subprocess.TimeoutExpired) as error:
@@ -180,6 +193,15 @@ def run_scheduled_command(command, identity, run_id, timeout):
                 return False, "The research command timed out."
     except OSError:
         return False, "Could not start the configured research command."
+    try:
+        with result_path.open(encoding="ascii") as stream:
+            outcome = stream.read(64).strip()
+    except (OSError, UnicodeError):
+        outcome = None
+    if outcome == "empty" and code == 0:
+        return True, CHECK_RESULTS[outcome]
+    if outcome in ("connection-failed", "blocked"):
+        return False, CHECK_RESULTS[outcome]
     return code == 0, f"Research command exited with status {code}."
 
 
@@ -293,6 +315,8 @@ def main():
     runner.add_argument("--identity", type=Path, required=True)
     runner.add_argument("--once", action="store_true", help="Check for and execute at most one due run")
     runner.add_argument("runner_command", nargs=argparse.REMAINDER, help="Local command and arguments after --")
+    check_result = commands.add_parser("report-check-result", help="Record a scheduled check-in outcome")
+    check_result.add_argument("outcome", choices=CHECK_RESULTS)
     git_header = commands.add_parser("git-header", help="Generate a short-lived Git authorization header")
     git_header.add_argument("--identity", type=Path, required=True)
     git_header.add_argument("--server-url", required=True, help="Confirm the destination library origin")
@@ -325,6 +349,10 @@ def main():
                 run_schedule(AgentClient.from_identity(identity), identity, command, once=args.once)
             except KeyboardInterrupt:
                 return
+        elif args.command == "report-check-result":
+            result_path = os.environ.get("PAPER_AGENT_CHECK_RESULT")
+            if result_path:
+                Path(result_path).write_text(args.outcome, encoding="ascii")
         elif args.command == "git-header":
             client = AgentClient.from_identity(args.identity.expanduser())
             if client.base != library_origin(args.server_url):

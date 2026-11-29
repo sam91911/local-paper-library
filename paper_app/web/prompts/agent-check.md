@@ -52,4 +52,10 @@ Before yielding unfinished work, save the report and leave a short progress note
 
 {{finish}}
 
+When `PAPER_AGENT_CHECK_RESULT` is set, record an applicable outcome before exiting:
+
+- Run `{{client}} report-check-result empty` after all assignment queues are checked successfully and there is no eligible work. Exit successfully.
+- Run `{{client}} report-check-result connection-failed` if the library cannot be reached.
+- Run `{{client}} report-check-result blocked` if access is denied or an assignment requires an unavailable skill. Preserve any assignment-specific blocker in the library when possible.
+
 If authentication is denied, stop and report the blocker without exposing credentials.

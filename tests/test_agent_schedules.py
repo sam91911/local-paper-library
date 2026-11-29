@@ -11,6 +11,14 @@ from test_skill_api import request
 
 
 class AgentScheduleTests(unittest.TestCase):
+    def test_check_in_outcomes(self):
+        for outcome, success in (("empty", True), ("connection-failed", False), ("blocked", False)):
+            with self.subTest(outcome=outcome):
+                command = [sys.executable, "-m", "paper_client.agent", "report-check-result", outcome]
+                self.assertEqual(agent.run_scheduled_command(command, Path("identity.json"), "run", 15),
+                                 (success, agent.CHECK_RESULTS[outcome]))
+
+
     def test_runner_claim_history_and_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "library.sqlite3"

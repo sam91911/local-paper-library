@@ -314,7 +314,7 @@ function showSchedule() {
     const state = execution.finished === null
       ? (execution.deadline * 1000 <= Date.now() ? "Completion overdue" : "Running")
       : (execution.success ? "Succeeded" : "Failed");
-    const row = add(history, "li", `${state} · ${format(execution.started)}`);
+    const row = add(history, "li", `${state} · ${format(execution.finished ?? execution.started)}`);
     if (execution.detail) add(row, "p", execution.detail);
   }
   if (!schedule.runs.length) add(history, "li", "No executions yet.");
