@@ -71,6 +71,38 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(request(self.path, route, key=keys["local"], data=release)[0], 200)
         self.assertEqual(request(self.path, route, key=keys["cloud"], data={**claim, "revision": 3})[0], 200)
 
+    def test_stale_workspace_and_run_updates_preserve_current_revision(self):
+        with library.connect(self.path) as db:
+            owner = self.users['owner']
+            first = accounts.create_key(db, owner['id'], 'First client')
+            second = accounts.create_key(db, owner['id'], 'Second client')
+            experiment = experiments.save_experiment(db, owner, {'title': 'Workspace'})
+            run = experiments.save_run(db, owner, {'experiment_id': experiment, 'title': 'Run'})
+
+        detail = f'/api/experiment-detail?id={experiment}'
+        for route, fields, record_key in (
+            ('/api/experiments', {'id': experiment}, 'experiment'),
+            ('/api/experiment-runs', {'id': run, 'experiment_id': experiment}, 'runs'),
+        ):
+            with self.subTest(route=route):
+                initial = {**fields, 'revision': 1, 'title': 'Concurrent title'}
+                self.assertEqual(request(self.path, route, key=first, data=initial)[0], 200)
+                draft = {**initial, 'title': 'Stale title', 'description': 'Unsaved draft'}
+                self.assertEqual(request(self.path, route, key=second, data=draft)[0], 409)
+                current = request(self.path, detail, key=second)[1][record_key]
+                if record_key == 'runs':
+                    current = current[0]
+                self.assertEqual((current['revision'], current['title'], current['description']),
+                                 (2, 'Concurrent title', ''))
+
+                draft.update(revision=current['revision'], title=current['title'])
+                self.assertEqual(request(self.path, route, key=second, data=draft)[0], 200)
+                saved = request(self.path, detail, key=first)[1][record_key]
+                if record_key == 'runs':
+                    saved = saved[0]
+                self.assertEqual((saved['revision'], saved['title'], saved['description']),
+                                 (3, 'Concurrent title', 'Unsaved draft'))
+
     def test_rerun_checks_follow_run_visibility_and_revision(self):
         with library.connect(self.path) as db:
             owner, reviewer, outsider, agent = (self.users[name] for name in ('owner', 'editor', 'human', 'local'))
