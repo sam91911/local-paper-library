@@ -74,6 +74,25 @@ class ProjectTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 git_ssh_origin(invalid)
 
+    def test_document_project_links_follow_current_access(self):
+        project_id = self.project["id"]
+        data = {"title": "Report", "markdown": "Results", "recipients": ["reader"]}
+        self.api("/api/documents", {**data, "project_id": project_id}, user="agent", expected=403)
+        saved = self.api("/api/documents", {**data, "project_id": project_id})
+        detail = f"/api/document?id={saved['document_id']}"
+        link = {"id": project_id, "title": "Research", "url": f"/projects?id={project_id}"}
+        self.assertEqual(self.api(detail)["document"]["project_link"], link)
+        self.assertNotIn("project_id", self.api(detail, user="reader")["document"])
+        self.share("reader", "read")
+        self.assertEqual(self.api("/api/documents?content=summary", user="reader")["documents"][0]["project_link"], link)
+        self.share("reader", "none")
+        self.assertNotIn("project_link", self.api(detail, user="reader")["document"])
+        updated = self.api("/api/documents", {**data, **saved})
+        self.assertEqual(self.api(detail)["document"]["project_link"], link)
+        self.api("/api/documents", {**data, **saved, "project_id": None}, expected=409)
+        self.api("/api/documents", {**data, **updated, "project_id": None})
+        self.assertNotIn("project_link", self.api(detail)["document"])
+
     def test_project_sharing_experiment_and_physical_proposals(self):
         self.api(self.project_route, user="agent", expected=404)
         self.share("agent", "write")

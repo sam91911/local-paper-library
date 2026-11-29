@@ -136,7 +136,7 @@ function documentPageUrl(id, topic = activeDocumentTopic, tag = activeDocumentTa
 function renderDocumentContext(item) {
   const context = element("document-context");
   context.replaceChildren();
-  context.hidden = !item?.topic && !item?.goal_link && !item?.report_link;
+  context.hidden = !item?.topic && !item?.goal_link && !item?.report_link && !item?.project_link;
   if (item?.topic) add(context, "a", item.topic).href = documentPageUrl(null, item.topic);
   if (item?.goal_link) {
     if (item.topic) context.append(" · ");
@@ -145,6 +145,35 @@ function renderDocumentContext(item) {
   if (item?.report_link) {
     if (item.topic || item.goal_link) context.append(" · ");
     add(context, "a", `Report: ${item.report_link.title}`).href = item.report_link.url;
+  }
+  if (item?.project_link) {
+    if (context.childNodes.length) context.append(" · ");
+    add(context, "a", `Project: ${item.project_link.title}`).href = item.project_link.url;
+  }
+}
+
+let projectOptionsSequence = 0;
+
+async function loadDocumentProjectOptions(item, enabled) {
+  const field = documentEditor.elements.linked_project;
+  const sequence = ++projectOptionsSequence;
+  const project = item?.project_link;
+  const selected = project ? String(project.id) : "";
+  element("document-project-field").hidden = !enabled;
+  field.disabled = true;
+  setOptions(field, project ? [[selected, project.title]] : [], "No linked project");
+  field.value = selected;
+  if (!enabled) return;
+  try {
+    const {projects} = await api("projects");
+    if (sequence !== projectOptionsSequence) return;
+    const options = projects.map(({id, title}) => [String(id), title]);
+    if (project && !projects.some(({id}) => id === project.id)) options.push([selected, project.title]);
+    setOptions(field, options, "No linked project");
+    field.value = selected;
+    field.disabled = false;
+  } catch (error) {
+    if (sequence === projectOptionsSequence) documentStatus.textContent = error.message;
   }
 }
 
@@ -331,6 +360,7 @@ function openDocument(item, { create = false, edit = false } = {}) {
     location.href = documentPageUrl(null, activeDocumentTopic, tag);
   });
   void loadDocumentGoalOptions(item, canEdit);
+  void loadDocumentProjectOptions(item, canEdit && !discussionWorkspace);
   const isNews = Boolean(item?.source_url) || (newsWorkspace && create);
   const sourceLink = element("news-source-link");
   element("news-source").hidden = !item?.source_url;
@@ -511,6 +541,8 @@ submit(documentEditor, async () => {
     const priorLink = oldGoal ? `${oldGoal.kind}:${oldGoal.id}` : "";
     const [goalKind, goalId] = linkedGoal.split(":");
     const topic = fields.topic.value.trim();
+    const linkedProject = fields.linked_project.value;
+    const priorProject = String(selectedDocument()?.project_id ?? "");
     const result = await api(discussionWorkspace ? "discussions" : "documents", {
       document_id: selectedDocument()?.id, revision: editingRevision, title: fields.title.value,
       audience: fields.audience.value, markdown: fields.markdown.value,
@@ -518,6 +550,9 @@ submit(documentEditor, async () => {
       ...(!fields.linked_goal.disabled && linkedGoal !== priorLink ? {
         research_goal_id: goalKind === "research_goal" ? Number(goalId) : null,
         agent_goal_id: goalKind === "agent_goal" ? Number(goalId) : null,
+      } : {}),
+      ...(!fields.linked_project.disabled && linkedProject !== priorProject ? {
+        project_id: linkedProject ? Number(linkedProject) : null,
       } : {}),
       ...(fields.source_url.required ? {source_url: fields.source_url.value.trim()} : {}),
       ...(discussionWorkspace ? {scheduled_at: scheduledTime(fields.scheduled_at)} : {}),

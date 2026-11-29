@@ -1,6 +1,6 @@
 """Access-aware links between documents, discussions, and goals."""
 
-from . import agent_goals, findings, goals, sharing
+from . import agent_goals, findings, goals, projects, sharing
 
 
 SCHEMA = """
@@ -10,16 +10,20 @@ CREATE TABLE IF NOT EXISTS document_contexts (
     research_goal_id INTEGER REFERENCES research_goals(id),
     agent_goal_id INTEGER REFERENCES agent_goals(id),
     report_document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
     CHECK (research_goal_id IS NULL OR agent_goal_id IS NULL)
 )
 """
 JOIN = " LEFT JOIN document_contexts dc ON dc.document_id=d.id"
-COLUMNS = "COALESCE(dc.topic,'') AS topic,dc.research_goal_id,dc.agent_goal_id,dc.report_document_id"
+COLUMNS = "COALESCE(dc.topic,'') AS topic,dc.research_goal_id,dc.agent_goal_id,dc.report_document_id,dc.project_id"
 
 
 def initialize(db):
     db.execute(SCHEMA)
-    if "report_document_id" not in {row["name"] for row in db.execute("PRAGMA table_info(document_contexts)")}:
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(document_contexts)")}
+    if "project_id" not in columns:
+        db.execute("ALTER TABLE document_contexts ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
+    if "report_document_id" not in columns:
         db.execute("ALTER TABLE document_contexts ADD COLUMN report_document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL")
 
 
@@ -72,15 +76,27 @@ def link_for(db, account, kind, goal_id):
 
 def detail(db, account, document):
     context = db.execute(
-        "SELECT topic,research_goal_id,agent_goal_id,report_document_id FROM document_contexts WHERE document_id=?", (document["id"],)
+        "SELECT topic,research_goal_id,agent_goal_id,report_document_id,project_id FROM document_contexts WHERE document_id=?", (document["id"],)
     ).fetchone()
     document.update(dict(context) if context else {"topic": ""})
     return redact(db, account, [document])[0]
 
 
 def redact(db, account, items):
-    links, reports = {}, {}
+    links, reports, project_links = {}, {}, {}
     for item in items:
+        project_id = item.pop("project_id", None)
+        if project_id is not None:
+            if project_id not in project_links:
+                try:
+                    project_links[project_id] = projects.scope(db, account, project_id)["title"]
+                except sharing.AccessDenied:
+                    project_links[project_id] = None
+            if project_links[project_id] is not None:
+                item["project_id"] = project_id
+                item["project_link"] = {
+                    "id": project_id, "title": project_links[project_id], "url": f"/projects?id={project_id}",
+                }
         report_id = item.pop("report_document_id", None)
         if report_id is not None:
             if report_id not in reports:
@@ -104,7 +120,7 @@ def redact(db, account, items):
 
 
 def save(db, account, document_id, data, *, kind):
-    if not {"topic", "research_goal_id", "agent_goal_id", "report_document_id"}.intersection(data):
+    if not {"topic", "research_goal_id", "agent_goal_id", "report_document_id", "project_id"}.intersection(data):
         return
     existing = db.execute("SELECT * FROM document_contexts WHERE document_id=?", (document_id,)).fetchone()
 
@@ -133,13 +149,19 @@ def save(db, account, document_id, data, *, kind):
         report = sharing.document_for(db, account, report_id)
         if not report or report["kind"] != "document":
             raise sharing.AccessDenied
-    if report_id is None and not topic.strip() and all(goal_id is None for goal_id in goal_ids):
+    project_id = value("project_id", None)
+    if "project_id" in data and project_id is not None:
+        if kind != "document":
+            raise ValueError("Link a project from a document.")
+        findings.positive_id(project_id)
+        projects.scope(db, account, project_id)
+    if project_id is None and report_id is None and not topic.strip() and all(goal_id is None for goal_id in goal_ids):
         db.execute("DELETE FROM document_contexts WHERE document_id=?", (document_id,))
     else:
         db.execute("""
-            INSERT INTO document_contexts(document_id,topic,research_goal_id,agent_goal_id,report_document_id)
-            VALUES (?,?,?,?,?)
+            INSERT INTO document_contexts(document_id,topic,research_goal_id,agent_goal_id,report_document_id,project_id)
+            VALUES (?,?,?,?,?,?)
             ON CONFLICT(document_id) DO UPDATE SET topic=excluded.topic,
                 research_goal_id=excluded.research_goal_id,agent_goal_id=excluded.agent_goal_id,
-                report_document_id=excluded.report_document_id
-        """, (document_id, topic.strip(), *goal_ids, report_id))
+                report_document_id=excluded.report_document_id,project_id=excluded.project_id
+        """, (document_id, topic.strip(), *goal_ids, report_id, project_id))

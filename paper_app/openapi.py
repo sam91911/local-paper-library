@@ -108,7 +108,8 @@ AGENT_GOAL_HANDOFF = obj({
 }, ("version", "goal_id", "revision", "actions", "latest_requester_direction", "last_submission"))
 AGENT_GOAL_REFERENCES = schema("array", maxItems=20, items=obj(
     {"kind": enum(*agent_goals.SOURCE_KINDS), "id": ID,
-     "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True}}, ("kind", "id")))
+     "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True},
+     "document_revision": {**ID, "readOnly": True, "description": "Saved document revision captured at submission."}}, ("kind", "id")))
 PAPER_ID = param("paper_id", ID, required=True)
 DOCUMENT_ID = param("document_id", ID, required=True)
 AFTER = param("after", COUNT, description="The previous response's next_after cursor.")
@@ -210,6 +211,7 @@ SCHEMAS = {
     "Document": obj({"id": ID, "owner_id": ID, "title": STRING, "markdown": STRING, "audience": AUDIENCE,
                      "source_url": STRING, "kind": enum("document", "discussion"), "scheduled_at": SCHEDULE_TIME,
                      **DOCUMENT_CONTEXT, "goal_link": GOAL_LINK, **VOTE_FIELDS,
+                     "project_id": ID, "project_link": obj({"id": ID, "title": STRING, "url": STRING}),
                      "report_document_id": ID, "report_link": obj({"id": ID, "title": STRING, "url": STRING}),
                      "revision": ID, "recipients": RECIPIENTS, "can_manage": BOOLEAN}, ("id", "title", "revision")),
     "Comment": obj({
@@ -620,8 +622,8 @@ PATHS = {
         "post": operation("Create or update a document or news entry", acknowledgement("document_id", "revision", document_id=ID, revision=ID),
             body=obj({"document_id": ID, "revision": ID, "title": STRING, "markdown": STRING,
                       "audience": AUDIENCE, "recipients": RECIPIENTS, "source_url": schema("string", format="uri", maxLength=2048),
-                      **DOCUMENT_CONTEXT},
-                     ("title", "markdown")), description="Supply an HTTPS source_url to list the document in News."),
+                      "project_id": nullable(ID), **DOCUMENT_CONTEXT},
+                     ("title", "markdown")), description="Use project_id to link an accessible project or null to clear it. Supply an HTTPS source_url to list the document in News."),
     },
     "/api/news": {"get": operation("List visible news entries",
         obj({"documents": array(ref("Document")), "papers": array(ref("Paper")), "account": nullable(ref("Account"))},

@@ -41,7 +41,7 @@ for (const kind of ['document', 'news', 'discussion']) {
     libraryData: {account: {id: 1}}, activeDocumentTopic: '', audienceLabels: {}, roleLabels: {},
     newsWorkspace: kind === 'news', discussionWorkspace: kind === 'discussion', feedWorkspace: kind !== 'document',
     setDocumentReply() {}, renderDocumentComments() {}, closePdf() {}, renderDocumentContext() {}, renderTags() {},
-    loadDocumentGoalOptions() {}, renderDiscussionMeta() {}, renderDocumentFeed() {}, selectAudience() {},
+    loadDocumentGoalOptions() {}, loadDocumentProjectOptions() {}, renderDiscussionMeta() {}, renderDocumentFeed() {}, selectAudience() {},
     renderMarkdown() {}, localSchedule() {},
   });
   vm.runInContext(openCode, sandbox);

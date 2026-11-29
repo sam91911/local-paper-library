@@ -432,6 +432,16 @@ def update(db, account, data):
             check_references(db, participants_for(row, account), evidence)
         except (sharing.AccessDenied, LookupError, ValueError):
             raise ValueError("Both participants must be able to read the evidence.") from None
+        if action == "submit":
+            for item in evidence:
+                if item["kind"] == "document":
+                    version = db.execute("""
+                        SELECT v.revision FROM document_versions v
+                        JOIN documents d ON d.id=v.document_id AND d.revision=v.revision
+                        WHERE v.document_id=?
+                    """, (item["id"],)).fetchone()
+                    if version is not None:
+                        item["document_revision"] = version["revision"]
         attention = "approval" if action == "release" and row["require_approval"] else ""
         if row["continuous"] and action in ("submit", "block") and stalled(db, goal_id, action, note, evidence):
             status, attention = "paused", "stalled"
