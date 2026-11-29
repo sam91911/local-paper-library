@@ -290,3 +290,72 @@ test('experiments open in read mode, offer editing by permission, and discard ca
   assert.equal(form.hidden, true);
   assert.equal(get('grant-form').hidden, true);
 });
+
+test('workspace conflicts keep the draft and require refreshed revisions before saving', async () => {
+  const {get, calls, next, select} = await setup();
+  const initial = next('experiment-detail?id=1');
+  const opening = select(1);
+  initial.resolve(result(1));
+  await opening;
+
+  get('edit-experiment').fire('click');
+  const form = get('experiment-workspace-form');
+  form.elements.description.value = 'My experiment draft';
+  const conflict = next('experiments');
+  const saving = form.fire('submit');
+  conflict.reject(Object.assign(new Error('Experiment changed.'), {status: 409}));
+  await saving;
+
+  assert.equal(form.elements.description.value, 'My experiment draft');
+  assert.equal(form.querySelector('button').disabled, true);
+  assert.match(get('status').textContent, /Copy your draft/);
+  await form.fire('submit');
+  const writes = () => calls.filter(call => call.route === 'experiments' && call.data);
+  assert.equal(writes().length, 1);
+
+  const latest = result(1);
+  latest.experiment.revision = 2;
+  latest.experiment.title = 'Updated elsewhere';
+  const refresh = next('experiment-detail?id=1');
+  const reloading = get('retry-experiment-load').fire('click');
+  refresh.resolve(latest);
+  await reloading;
+  get('edit-experiment').fire('click');
+  assert.equal(form.elements.title.value, 'Updated elsewhere');
+  assert.equal(form.querySelector('button').disabled, false);
+  form.elements.description.value = 'My experiment draft';
+  const saved = next('experiments');
+  const detail = next('experiment-detail?id=1');
+  const retry = form.fire('submit');
+  saved.resolve({id: 1});
+  detail.resolve(latest);
+  await retry;
+  assert.equal(writes().length, 2);
+  assert.equal(writes()[1].data.revision, 2);
+  assert.equal(writes()[1].data.description, 'My experiment draft');
+});
+
+test('run edit conflicts keep the form open and block writes with the stale revision', async () => {
+  const {get, calls, next, select} = await setup();
+  const experiment = result(1);
+  Object.assign(experiment.runs[0], {revision: 1, can_edit: true, description: 'Original'});
+  const initial = next('experiment-detail?id=1');
+  const opening = select(1);
+  initial.resolve(experiment);
+  await opening;
+
+  get('runs').children[0].children.at(-1).fire('click');
+  const form = get('run-form');
+  form.elements.description.value = 'My run draft';
+  const conflict = next('experiment-runs');
+  const saving = form.fire('submit');
+  conflict.reject(Object.assign(new Error('Run changed.'), {status: 409}));
+  await saving;
+
+  assert.equal(form.hidden, false);
+  assert.equal(form.elements.description.value, 'My run draft');
+  assert.equal(form.querySelector('button').disabled, true);
+  assert.equal(get('retry-experiment-load').hidden, false);
+  await form.fire('submit');
+  assert.deepEqual(calls.filter(call => call.route === 'experiment-runs').map(call => call.data.revision), [1]);
+});

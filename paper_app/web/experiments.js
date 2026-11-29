@@ -25,6 +25,7 @@ let retryLoad = null;
 let experimentDetail = null;
 let experimentEditing = false;
 let editingRun = null;
+let revisionConflict = false;
 let runBrief = null;
 
 function text(tag, content, parent) {
@@ -56,9 +57,9 @@ function selectedExperimentId() {
 
 function updateControls() {
   picker.disabled = saving || listLoading || !listReady;
-  submitButton(experimentForm).disabled = saving || listLoading || detailLoading;
+  submitButton(experimentForm).disabled = saving || listLoading || detailLoading || revisionConflict;
   for (const form of detailForms) {
-    submitButton(form).disabled = saving || displayedExperimentId === null || form.hidden;
+    submitButton(form).disabled = saving || displayedExperimentId === null || form.hidden || revisionConflict;
   }
   $("edit-experiment").disabled = saving;
   $("cancel-experiment-edit").disabled = saving;
@@ -416,7 +417,7 @@ function setExperimentEditing(edit) {
 }
 
 function startExperimentEdit(run = null) {
-  if (!experimentDetail?.can_edit || saving) return;
+  if (!experimentDetail?.can_edit || saving || revisionConflict) return;
   setExperimentEditing(true);
   if (run) editRun(run);
   (run ? runForm : workspaceForm).elements.title.focus();
@@ -507,6 +508,7 @@ function renderExperiment(result) {
 
 function hideExperiment() {
   displayedExperimentId = null;
+  revisionConflict = false;
   experimentDetail = null;
   setExperimentEditing(false);
   detail.hidden = true;
@@ -576,7 +578,7 @@ function submit(form, save, reload, {reloadOnConflict = false} = {}) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const id = displayedExperimentId;
-    if (saving || listLoading || detailLoading
+    if (saving || listLoading || detailLoading || revisionConflict
         || (detailForms.includes(form) && (!experimentEditing || form.hidden))
         || (form !== experimentForm && (id === null || id !== selectedExperimentId()))) {
       return;
@@ -590,7 +592,12 @@ function submit(form, save, reload, {reloadOnConflict = false} = {}) {
       await reload(result, id);
     } catch (error) {
       if (reloadOnConflict && error.status === 409) await showExperiment(id);
-      setStatus(error.message);
+      if (error.status === 409 && (form === workspaceForm || (form === runForm && editingRun))) {
+        revisionConflict = true;
+        setStatus(`${error.message} Copy your draft before loading the latest version.`, () => showExperiment(id));
+      } else {
+        setStatus(error.message);
+      }
     } finally {
       saving = false;
       updateControls();
