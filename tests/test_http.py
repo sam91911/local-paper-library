@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from paper_app import accounts, library, server
@@ -67,6 +68,24 @@ class HttpTests(unittest.TestCase):
 
     def get(self, route, auth=True):
         return self.request(route, auth)
+
+    def test_browser_can_set_replace_and_remove_project_ssh_key(self):
+        def public_key():
+            return Ed25519PrivateKey.generate().public_key().public_bytes(
+                serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH,
+            ).decode()
+
+        route = "/api/project-ssh-key"
+        first = public_key()
+        self.assertEqual(self.request(route, False, {"action": "save", "public_key": first})[0], 401)
+        self.assertEqual(self.request(route, data={"action": "save", "public_key": "bad key"})[0], 400)
+        for key in (first, public_key()):
+            status, result = self.request(route, data={"action": "save", "public_key": key + " workstation"})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(result)["project_ssh_key"], key)
+            self.assertEqual(json.loads(self.get("/api/account")[1])["project_ssh_key"], key)
+        self.assertEqual(self.request(route, data={"action": "remove"})[0], 200)
+        self.assertIsNone(json.loads(self.get("/api/account")[1])["project_ssh_key"])
 
     def test_agent_client_can_be_downloaded_before_registration(self):
         status, payload = self.get("/api/client/download", False)

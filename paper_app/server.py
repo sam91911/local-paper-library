@@ -28,7 +28,7 @@ from . import database as storage
 from . import git_repos, git_tokens, mentions, project_browser, projects, supervisor, tags
 from . import passkeys
 from . import agent_schedules, compute_tasks
-from . import account_routes, accounts, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
+from . import account_routes, accounts, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
 from .pdf import import_pdf, spreadsheet_text
 
 WEB_ROOT = Path(__file__).resolve().with_name("web")
@@ -562,6 +562,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "SELECT avatar IS NOT NULL FROM accounts WHERE id=?", (account["id"],)
                                 ).fetchone()[0])
                                 data["sign_in_keys"] = human_keys.list_keys(db, account["id"])
+                                data["project_ssh_key"] = git_ssh.project_public_key(db, account["id"])
                                 data["passkeys"] = passkeys.list_passkeys(db, account["id"])
                     elif route in ("/api/documents", "/api/news", "/api/discussions"):
                         data = library.snapshot(db, view=route.rsplit("/", 1)[-1], account=account,
@@ -1050,6 +1051,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/api/experiments", "/api/experiment-runs", "/api/run-reproductions", "/api/experiment-compute",
                          "/api/research-items", "/api/research-grants", "/api/tool-jobs", "/api/approve-tool-job"):
             return experiment_routes.update(self, db, data)
+        if self.path == "/api/project-ssh-key":
+            return git_ssh.update_project_key(db, self.require_browser_account(db), data)
         if self.path in ("/api/application-keys", "/api/revoke-key"):
             return account_routes.update_key(self, db, data)
         if self.path == "/api/groups":

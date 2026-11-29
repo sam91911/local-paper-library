@@ -467,6 +467,17 @@
     <div id="ai-invitation-history"></div>
     <button id="older-ai-invitations" type="button" class="secondary" hidden>Older invitations</button>
   </details>
+  <details id="project-ssh-panel" name="account-panel" hidden>
+    <summary>Project Git SSH key</summary>
+    <p>Paste an OpenSSH Ed25519 public key from a <code>.pub</code> file. Keep the private key on your computer.</p>
+    <p id="project-ssh-current" hidden><code id="project-ssh-current-value"></code></p>
+    <form id="project-ssh-form" class="account-actions">
+      <label>SSH public key <input name="public_key" required maxlength="512" autocomplete="off" spellcheck="false"></label>
+      <button value="save">Save key</button>
+      <button id="project-ssh-remove" value="remove" class="secondary" formnovalidate hidden>Remove key</button>
+    </form>
+    <p id="project-ssh-status" role="status"></p>
+  </details>
   <details id="key-panel" name="account-panel" hidden>
     <summary>Application keys</summary>
     <p>Use an application key to sign API requests. Each key has your account's access.</p>

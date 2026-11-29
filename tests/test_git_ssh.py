@@ -218,15 +218,28 @@ class GitSSHTests(unittest.TestCase):
             projects.update(db, self.owner, {"action": "share", "id": project["id"],
                                             "username": "writer-ai", "access": "write"})
         project_url = origin + project["git_path"]
+        project_key = Ed25519PrivateKey.generate()
+        public_key = project_key.public_key().public_bytes(
+            serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH,
+        ).decode()
+        with library.connect(self.db) as db:
+            git_ssh.update_project_key(db, self.owner, {"action": "save", "public_key": public_key})
+        self.assertIsNotNone(git_ssh.authorized_key(self.config, *public_key.split()))
+        git(self.root, project_key, "ls-remote", doc_url, expected=False)
         git(self.root, self.agent_key, "init", "--initial-branch=master", "initial")
         initial = self.root / "initial"
         (initial / "baseline.txt").write_text("Baseline")
         git(initial, self.agent_key, "add", ".")
         git(initial, self.agent_key, "-c", "user.name=Agent", "-c", "user.email=agent@example.invalid",
             "-c", "commit.gpgsign=false", "commit", "-m", "Initial project source")
-        git(initial, self.agent_key, "push", project_url, "master")
+        git(initial, project_key, "push", project_url, "master")
         git(self.root, self.human_key, "clone", project_url, "default-project")
         self.assertTrue((self.root / "default-project/baseline.txt").exists())
+        git(self.root, project_key, "ls-remote", project_url)
+        with library.connect(self.db) as db:
+            git_ssh.update_project_key(db, self.owner, {"action": "remove"})
+        self.assertIsNone(git_ssh.authorized_key(self.config, *public_key.split()))
+        git(self.root, project_key, "ls-remote", project_url, expected=False)
         with library.connect(self.db) as db:
             projects.update(db, self.agent, {"action": "link_experiment", "id": project["id"],
                                             "experiment_id": self.experiment})

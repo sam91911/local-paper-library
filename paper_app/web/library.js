@@ -861,9 +861,12 @@ async function loadLibrary(paperId) {
       element("ai-invitation-history").replaceChildren();
       olderAIInvitations.hidden = true;
       aiInvitationCursor = undefined;
+      projectSSHForm.reset();
+      projectSSHStatus.textContent = "";
     }
     showAccount();
     showKeys();
+    showProjectSSHKey();
     showHumanKeys();
     showPasskeys();
     return;
@@ -1358,6 +1361,32 @@ element("copy-ai-invitation").addEventListener("click", async () => {
     accountStatus.textContent = "Copy the selected registration prompt.";
   }
 });
+
+const projectSSHForm = element("project-ssh-form");
+const projectSSHStatus = element("project-ssh-status");
+
+function showProjectSSHKey() {
+  const panel = element("project-ssh-panel");
+  panel.hidden = !["user", "member"].includes(libraryData.account?.role);
+  if (panel.hidden) panel.open = false;
+  const key = libraryData.project_ssh_key;
+  element("project-ssh-current").hidden = !key;
+  element("project-ssh-current-value").textContent = key || "";
+  element("project-ssh-remove").hidden = !key;
+}
+
+submit(projectSSHForm, async event => {
+  const action = event.submitter?.value || "save";
+  const accountId = libraryData.account?.id;
+  const data = {action};
+  if (action === "save") data.public_key = projectSSHForm.elements.public_key.value;
+  const result = await api("project-ssh-key", data);
+  if (libraryData.account?.id !== accountId) return;
+  libraryData.project_ssh_key = result.project_ssh_key;
+  projectSSHForm.reset();
+  showProjectSSHKey();
+  projectSSHStatus.textContent = action === "save" ? "Public key saved." : "Public key removed.";
+}, projectSSHStatus);
 
 function showKeys() {
   const list = element("application-key-list");

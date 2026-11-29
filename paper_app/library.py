@@ -110,7 +110,7 @@ def connect(path):
 
 
 def initialize(path):
-    from . import agent_goals, agent_schedules, ai_accounts, compute_tasks, git_tokens, projects, human_keys, metadata_sync, passkeys, reviews
+    from . import agent_goals, agent_schedules, ai_accounts, compute_tasks, git_ssh, git_tokens, projects, human_keys, metadata_sync, passkeys, reviews
 
     with connect(path) as db:
         if isinstance(path, storage.PostgreSQL):
@@ -119,7 +119,7 @@ def initialize(path):
         db.executescript(SCHEMA + COMMENT_SCHEMA.format(table="comments") + accounts.SCHEMA
                          + sharing.SCHEMA + google_signin.SCHEMA + experiments.SCHEMA + tools_catalog.SCHEMA
                          + skills.SCHEMA + tasks.SCHEMA + reviews.SCHEMA + ai_accounts.SCHEMA + human_keys.SCHEMA
-                         + passkeys.SCHEMA + compute_tasks.SCHEMA)
+                         + passkeys.SCHEMA + compute_tasks.SCHEMA + git_ssh.SCHEMA)
         # Existing comments have a mandatory paper_id. Rebuild with the same IDs
         # so authors, grants, reply links, and anchors survive the migration.
         db.execute("PRAGMA foreign_keys=OFF")

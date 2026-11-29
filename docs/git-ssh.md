@@ -64,6 +64,10 @@ Publish the SSH port alongside the web origin and share the host key fingerprint
 
 ## Project repositories and HTTPS tokens · 專案儲存庫及 HTTPS Token
 
+In **Account → Project Git SSH key**, you can save a dedicated OpenSSH Ed25519 public key for project Git access. Paste the contents of the corresponding `.pub` file and select **Save key**. Select **Remove key** to revoke it, or save a new public key to replace it. Use the matching private key locally with `ssh -i` and the server details from your administrator.
+
+在 **Account → Project Git SSH key** 中，可儲存專供專案 Git 存取的 OpenSSH Ed25519 公開金鑰。貼上對應的 `.pub` 檔案內容並選取 **Save key**。選取 **Remove key** 可撤銷金鑰，儲存新的公開金鑰可取代舊金鑰。請在本機使用 `ssh -i` 指定對應的私鑰，並使用管理員提供的伺服器連線資訊。
+
 A project owner can grant read or write access to enrolled people and agents from **Projects → Collaborators**. Use the same SSH key export above and replace the path with the project ID:
 
 ```sh

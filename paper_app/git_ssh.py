@@ -19,6 +19,10 @@ from . import accounts, database, git_push, git_repos, library, projects, sharin
 
 REPOSITORY = re.compile(r"/?git/(documents|experiments|projects)/([1-9][0-9]{0,18})\.git")
 CONTEXT = "PAPER_GIT_SSH_CONTEXT"
+SCHEMA = """CREATE TABLE IF NOT EXISTS project_ssh_keys (
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    public_key BLOB NOT NULL UNIQUE
+);"""
 
 
 def settings(config):
@@ -45,35 +49,84 @@ def settings(config):
     return target, limit * 1024**2
 
 
-def account_for(db, key):
-    rows = db.execute(f"""
+def sign_in_accounts(db, key, *, active_only=True):
+    active = "a.disabled_at IS NULL AND" if active_only else ""
+    return db.execute(f"""
         SELECT a.id,a.username,{accounts.ROLE_SQL.format(alias='a')} AS role
-        FROM accounts a WHERE a.disabled_at IS NULL AND (
+        FROM accounts a WHERE {active} (
             (a.role='user' AND EXISTS (
                 SELECT 1 FROM human_public_keys k WHERE k.account_id=a.id AND k.public_key=?))
             OR (a.role='ai' AND EXISTS (
                 SELECT 1 FROM ai_public_keys k WHERE k.account_id=a.id AND k.public_key=?)))
         LIMIT 2
     """, (key, key)).fetchall()
+
+
+def account_for(db, key, *, allow_project_key=False):
+    rows = sign_in_accounts(db, key)
+    if not rows and allow_project_key:
+        rows = db.execute(f"""
+            SELECT a.id,a.username,{accounts.ROLE_SQL.format(alias='a')} AS role
+            FROM project_ssh_keys k JOIN accounts a ON a.id=k.account_id
+            WHERE k.public_key=? AND a.disabled_at IS NULL AND a.role='user'
+        """, (key,)).fetchall()
     if len(rows) != 1:
         raise accounts.SignInRequired
     return dict(rows[0])
 
 
-def authorized_key(config, key_type, key_blob):
+def parse_public_key(key_type, key_blob):
     if key_type != "ssh-ed25519" or not re.fullmatch(r"[A-Za-z0-9+/]{68}", key_blob):
-        return None
+        raise ValueError("Enter an OpenSSH Ed25519 public key.")
     try:
         candidate = serialization.load_ssh_public_key(f"{key_type} {key_blob}".encode())
     except (ValueError, TypeError):
+        raise ValueError("Enter an OpenSSH Ed25519 public key.") from None
+    return candidate.public_bytes_raw()
+
+
+def project_public_key(db, account_id):
+    row = db.execute("SELECT public_key FROM project_ssh_keys WHERE account_id=?", (account_id,)).fetchone()
+    if row is None:
         return None
-    if not isinstance(candidate, Ed25519PublicKey):
+    key = Ed25519PublicKey.from_public_bytes(bytes(row["public_key"]))
+    return key.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode("ascii")
+
+
+def update_project_key(db, account, data):
+    if account["role"] not in ("user", "member"):
+        raise accounts.SignInRequired
+    account_id = account["id"]
+    if data.get("action") == "remove":
+        db.execute("DELETE FROM project_ssh_keys WHERE account_id=?", (account_id,))
+    elif data.get("action") == "save":
+        line = data.get("public_key")
+        parts = line.split(maxsplit=2) if isinstance(line, str) and len(line) <= 512 else []
+        if len(parts) < 2 or "\n" in line.strip() or "\r" in line.strip():
+            raise ValueError("Enter one OpenSSH Ed25519 public key.")
+        key = parse_public_key(*parts[:2])
+        if sign_in_accounts(db, key, active_only=False) or db.execute(
+            "SELECT 1 FROM project_ssh_keys WHERE public_key=? AND account_id<>?", (key, account_id)
+        ).fetchone():
+            raise ValueError("This key is already registered. Use a dedicated project Git key.")
+        db.execute(
+            "INSERT INTO project_ssh_keys(account_id,public_key) VALUES (?,?) "
+            "ON CONFLICT(account_id) DO UPDATE SET public_key=excluded.public_key", (account_id, key)
+        )
+    else:
+        raise ValueError("Choose save or remove.")
+    return {"project_ssh_key": project_public_key(db, account_id)}
+
+
+def authorized_key(config, key_type, key_blob):
+    try:
+        key = parse_public_key(key_type, key_blob)
+    except ValueError:
         return None
-    key = candidate.public_bytes_raw()
     target, _ = settings(config)
     try:
         with library.connect(target) as db:
-            account_for(db, key)
+            account_for(db, key, allow_project_key=True)
     except accounts.SignInRequired:
         return None
     forced = shlex.join([
@@ -99,7 +152,7 @@ def git_executable():
     return executable
 
 
-def install_hook(repo, directory, config, key, kind, resource, prepared):
+def install_hook(repo, directory, config, key, kind, resource, prepared, account_id):
     hook_dir = Path(directory) / "hooks"
     hook_dir.mkdir(mode=0o700)
     for name, action in (("pre-receive", "check"), ("reference-transaction", "accept")):
@@ -109,7 +162,7 @@ def install_hook(repo, directory, config, key, kind, resource, prepared):
         hook.chmod(0o700)
     repo.run("config", "core.hooksPath", str(hook_dir))
     repo.env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
-    repo.env[CONTEXT] = json.dumps([directory, key.hex(), kind, resource, *prepared])
+    repo.env[CONTEXT] = json.dumps([directory, key.hex(), kind, resource, *prepared, account_id])
 
 
 def serve(config, key):
@@ -119,12 +172,12 @@ def serve(config, key):
     with TemporaryDirectory(prefix="paper-ssh-") as directory:
         with library.connect(target) as db:
             database.begin(db)
-            account = account_for(db, key)
+            account = account_for(db, key, allow_project_key=kind == "projects")
             row = git_repos.resource_scope(db, account, kind, resource, writing=writing)
             repo = git_repos.Repository(git_executable(), directory, os.environ.get("GIT_PROTOCOL"))
             prepared = git_repos.prepare(repo, db, account, kind, resource, row, writing)
         if writing:
-            install_hook(repo, directory, config, key, kind, resource, prepared)
+            install_hook(repo, directory, config, key, kind, resource, prepared, account["id"])
         repo.run(operation, ".", stdin=sys.stdin.buffer, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer)
 
 
@@ -156,15 +209,20 @@ def check_update(ref, *, allow_head=False):
 
 
 def accept(config):
-    directory, key_hex, kind, resource, ref, revision, state = push_context()
+    directory, key_hex, kind, resource, ref, revision, state, account_id = push_context()
     old, new, ref = check_update(ref, allow_head=True)
     target, limit = settings(config)
     repo = git_repos.Repository(git_executable(), directory, None, initialize=False)
     if old != git_repos.current_head(repo, ref):
         raise git_push.PushRejected("The branch changed. Fetch and rebase first.")
     key = bytes.fromhex(key_hex)
-    git_repos.accept_update(repo, target, lambda db: account_for(db, key), kind, resource, revision,
-                            state, old, new, limit, ref=ref)
+    def resolve_account(db):
+        account = account_for(db, key, allow_project_key=kind == "projects")
+        if account["id"] != account_id:
+            raise accounts.SignInRequired
+        return account
+
+    git_repos.accept_update(repo, target, resolve_account, kind, resource, revision, state, old, new, limit, ref=ref)
 
 
 def main():
