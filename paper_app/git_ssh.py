@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -23,6 +23,24 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS project_ssh_keys (
     account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
     public_key BLOB NOT NULL UNIQUE
 );"""
+
+
+def write_runtime_settings(path, target, storage_limit):
+    options = {"storage_quota_mib": storage_limit // 1024**2}
+    if isinstance(target, database.PostgreSQL):
+        options.update(postgres_url=target.url, pdf_dir=str(target.pdf_dir))
+    else:
+        options["database"] = str(target)
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temporary_path = Path(stream.name)
+            for key, value in options.items():
+                stream.write(f"{key} = {json.dumps(value, ensure_ascii=False)}\n")
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def settings(config):

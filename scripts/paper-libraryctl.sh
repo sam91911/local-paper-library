@@ -2,6 +2,7 @@
 set -euo pipefail
 
 unit=paper-library.service
+git_unit=paper-library-git.service
 active=/opt/paper-library
 releases=/opt/paper-library-releases
 
@@ -18,14 +19,70 @@ Usage: paper-libraryctl COMMAND [ARGUMENTS]
   rollback [--restart] RELEASE  Activate an existing release directory
 
 Set PAPER_LIBRARY_EXTRAS=postgres,google to install optional dependencies.
-Use upgrade, upgrade-release, or rollback with sudo. Without --restart, activation reloads
-the worker and waits for it to become ready.
+Use upgrade, upgrade-release, or rollback with sudo. Activation waits for the worker.
+The first managed Git SSH setup restarts the web service to load its systemd drop-in.
 HELP
 }
 
 fail() {
   printf '%s\n' "$*" >&2
   exit 1
+}
+
+prepare_git_ssh() {
+  local assets=$1 dropin=/etc/systemd/system/$unit.d/paper-library-git.conf account_shell
+  if [[ ! -x /usr/sbin/sshd ]]; then
+    command -v apt-get >/dev/null || fail "Install OpenSSH server before deploying on this distribution."
+    DEBIAN_FRONTEND=noninteractive apt-get -y install openssh-server
+  fi
+  account_shell=$(getent passwd paper-library | cut -d: -f7)
+  case "$account_shell" in
+    */nologin|*/false) usermod --shell /bin/sh paper-library ;;
+    /*) [[ -x "$account_shell" ]] || fail "The paper-library service account needs an executable shell." ;;
+    *) fail "The paper-library service account is missing." ;;
+  esac
+  ssh-keygen -A
+  install -d -m 0755 /run/sshd
+  local ssh_config
+  ssh_config=$(mktemp)
+  sed 's|/etc/paper-library-git.toml|/run/paper-library/git-ssh.toml|' \
+    "$assets/sshd-paper-library.conf" > "$ssh_config"
+  if ! /usr/sbin/sshd -t -f "$ssh_config"; then
+    rm -f -- "$ssh_config"
+    fail "The Git SSH configuration failed validation."
+  fi
+  if ! cmp -s "$ssh_config" /etc/ssh/sshd_config_paper_library ||
+      ! cmp -s "$assets/$git_unit" "/etc/systemd/system/$git_unit"; then
+    install -m 0644 "$ssh_config" /etc/ssh/sshd_config_paper_library
+    install -m 0644 "$assets/$git_unit" "/etc/systemd/system/$git_unit"
+    restart_git_ssh=1
+  fi
+  rm -f -- "$ssh_config"
+  if ! cmp -s "$assets/git-ssh-web.conf" "$dropin"; then
+    install -D -m 0644 "$assets/git-ssh-web.conf" "$dropin"
+    mode=restart
+  fi
+  systemctl daemon-reload
+}
+
+activate_git_ssh() {
+  local attempt operation=start
+  [[ -s /run/paper-library/git-ssh.toml ]] || fail "The active web service did not write its Git SSH settings."
+  if [[ "$restart_git_ssh" == 1 ]]; then operation=restart; fi
+  if systemctl enable "$git_unit" && systemctl "$operation" "$git_unit"; then
+    for attempt in {1..5}; do
+      if systemctl is-active --quiet "$git_unit" &&
+          ssh-keyscan -T 2 -p 2222 -t ed25519 127.0.0.1 2>/dev/null |
+            awk 'NR == FNR { key = $2; next } $3 == key { found = 1 } END { exit !found }' \
+              /etc/ssh/ssh_host_ed25519_key.pub -; then
+        printf 'Git SSH listener verified on port 2222\n'
+        return
+      fi
+      sleep 1
+    done
+  fi
+  journalctl -u "$git_unit" -n 25 --no-pager >&2 || true
+  fail "The web release is active, but the Git SSH listener failed verification."
 }
 
 install_published_release() {
@@ -172,7 +229,15 @@ case "$command" in
         fail "Choose an installed release directory under $releases."
     fi
     [[ "$target" != "$previous" ]] || fail "That release is already active."
-    activate "$target" "$mode" "$previous"
+    ssh_assets="$target/.venv/share/paper-library/deploy"
+    restart_git_ssh=0
+    if [[ "$command" != rollback && -f "$ssh_assets/git-ssh-web.conf" ]]; then
+      prepare_git_ssh "$ssh_assets"
+      activate "$target" "$mode" "$previous"
+      activate_git_ssh
+    else
+      activate "$target" "$mode" "$previous"
+    fi
     ;;
   *) usage >&2; exit 2 ;;
 esac

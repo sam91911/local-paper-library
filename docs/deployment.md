@@ -70,9 +70,9 @@ curl -fsS https://papers.example.org/api/health
 
 `GET /api/health` 在可讀取設定的資料庫時回傳 HTTP 200，失敗時回傳 HTTP 503，無須憑證。若要從伺服器外部檢查，請將 GitHub Actions 儲存庫變數 `PAPER_LIBRARY_PUBLIC_URL` 設為公開 HTTPS 來源，並手動執行一次 **Paper Library availability**。GitHub 之後每小時排程檢查兩次。失敗會記錄於工作流程歷史，並依使用者的 GitHub Actions 通知設定發送通知。
 
-To offer Git over SSH, run the [Git-only OpenSSH listener](git-ssh.md#enable-the-git-only-ssh-listener--啟用-git-專用-ssh-服務) alongside the web service.
+The managed upgrade below installs and verifies the Git-only SSH listener on TCP 2222. Allow this port through any firewall between Git clients and the server. The SSH clone hostname defaults to the public web hostname. Set `PAPER_GIT_SSH_ORIGIN` in the web service environment if clients use a different hostname or forwarded port. With no public URL configured, the default is `localhost`.
 
-若要透過 SSH 提供 Git 存取，請在網頁服務之外啟用 [Git 專用 OpenSSH 監聽服務](git-ssh.md#enable-the-git-only-ssh-listener--啟用-git-專用-ssh-服務)。
+下方的受管理升級會安裝並驗證 TCP 2222 上的 Git 專用 SSH 服務。請允許 Git 用戶端通過防火牆連線。SSH 預設使用公開網站的主機名稱，未設定公開網址時使用 `localhost`。若用戶端使用不同的主機名稱或轉送連接埠，可在網頁服務環境設定 `PAPER_GIT_SSH_ORIGIN`。
 
 ## Upgrade while serving traffic · 不中斷服務升級
 
@@ -88,6 +88,8 @@ sudo paper-libraryctl logs -f
 ```
 
 The command creates a separate virtual environment, atomically switches the release link, and waits for systemd's journal to report that the replacement worker is ready. The `status` command shows the configured tag. If activation fails, the upgrade restores the previous link and prints recent logs. For installations using optional dependencies, run `sudo PAPER_LIBRARY_EXTRAS=postgres,google paper-libraryctl upgrade-release v0.x.y` with the extras that apply. Use `sudo paper-libraryctl upgrade .` to install from a source checkout.
+
+On releases that include the Git SSH deployment files, both upgrade commands provision the dedicated systemd service, install OpenSSH on Debian or Ubuntu if needed, and verify the listener against its host key. Install the updated management command before the first upgrade that uses this setup. The first managed SSH setup restarts the web service to apply its systemd drop-in. The web worker writes the SSH database and quota settings from its effective configuration to a private runtime file, so SQLite and PostgreSQL deployments use the same workspace for HTTP and SSH.
 
 Use `paper-libraryctl releases` to find an earlier release, then `sudo paper-libraryctl rollback /opt/paper-library-releases/RELEASE` to activate it if it can start against the current schema. PostgreSQL releases reject migrations newer than they recognize, so a rollback across those migrations requires a compatible build or a coordinated database restore. Keep the previous release until the journal reports that its worker has drained. Use `upgrade --restart` or `rollback --restart` to restart the service during a maintenance window.
 

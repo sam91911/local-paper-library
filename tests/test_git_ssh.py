@@ -15,7 +15,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from paper_app import accounts, experiments, git_ssh, library, projects, sharing
+from paper_app import accounts, database, experiments, git_ssh, library, projects, sharing
 from paper_client.agent import encode
 from paper_client.ssh_key import export
 
@@ -40,6 +40,15 @@ class GitSSHTests(unittest.TestCase):
                        (self.agent["id"], self.agent_key.public_key().public_bytes_raw()))
             self.document = sharing.save_document(db, self.owner, {"title": "Original", "markdown": "First"})
             self.experiment = experiments.save_experiment(db, self.agent, {"title": "Experiment"})
+
+    def test_managed_settings_match_web_settings(self):
+        runtime = self.root / "git-ssh.toml"
+        postgres = database.PostgreSQL("postgresql://user:p%40ss@db/library", self.root / 'PDFs "shared"')
+        for target in (self.db, postgres):
+            with self.subTest(target=target):
+                git_ssh.write_runtime_settings(runtime, target, 64 * 1024**2)
+                self.assertEqual(git_ssh.settings(runtime), (target, 64 * 1024**2))
+                self.assertEqual(stat.S_IMODE(runtime.stat().st_mode), 0o600)
 
     def test_key_export_and_key_lookup_follow_revocation(self):
         for key, human in ((self.human_key, True), (self.agent_key, False)):

@@ -20,3 +20,6 @@ namespaces = false
 [tool.setuptools.package-data]
 paper_app = ["web/*.html", "web/*.css", "web/*.js", "sql/*.sql", "web/prompts/*.md", "web/prompts/*.json"]
 paper_client = ["pyproject.toml", "review-prompt.md"]
+
+[tool.setuptools.data-files]
+"share/paper-library/deploy" = ["deploy/paper-library-git.service", "deploy/sshd-paper-library.conf", "deploy/git-ssh-web.conf"]

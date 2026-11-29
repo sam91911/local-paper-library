@@ -114,6 +114,19 @@ def git_ssh_origin(value):
     return value.rstrip("/")
 
 
+def configured_git_ssh_origin(external_url, database, storage_limit):
+    origin = git_ssh_origin(os.getenv("PAPER_GIT_SSH_ORIGIN"))
+    runtime_config = os.getenv("PAPER_GIT_SSH_RUNTIME_CONFIG")
+    if runtime_config:
+        git_ssh.write_runtime_settings(Path(runtime_config), database, storage_limit)
+        if not origin:
+            host = urlsplit(external_url).hostname if external_url else "localhost"
+            if ":" in host:
+                host = f"[{host}]"
+            origin = f"ssh://paper-library@{host}:2222"
+    return origin
+
+
 class Handler(BaseHTTPRequestHandler):
     def project_response(self, result):
         project = result.get("project")
@@ -1127,7 +1140,7 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
     with server:
         server.database = database
         server.public_url = external_url
-        server.git_ssh_origin = git_ssh_origin(os.getenv("PAPER_GIT_SSH_ORIGIN"))
+        server.git_ssh_origin = configured_git_ssh_origin(external_url, database, storage_limit)
         server.invite_only = invite_only
         server.storage_limit = storage_limit
         server.request_metrics = os.getenv("PAPER_REQUEST_METRICS") == "1"
