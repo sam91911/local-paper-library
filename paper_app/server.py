@@ -52,6 +52,7 @@ ASSETS = {
     "/physical-experiments": ("physical-experiments.html", "text/html; charset=utf-8"),
     "/assets/physical-experiments.js": ("physical-experiments.js", "text/javascript; charset=utf-8"),
     "/projects": ("projects.html", "text/html; charset=utf-8"),
+    "/assets/markdown.js": ("markdown.js", "text/javascript; charset=utf-8"),
     "/assets/projects.js": ("projects.js", "text/javascript; charset=utf-8"),
     "/experiments": ("experiments.html", "text/html; charset=utf-8"),
     "/assets/experiments.js": ("experiments.js", "text/javascript; charset=utf-8"),

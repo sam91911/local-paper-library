@@ -251,30 +251,7 @@ function appendMarkdownLine(parent, line) {
 }
 
 function renderMarkdown(markdown) {
-  documentPreview.replaceChildren();
-  let block;
-  let code;
-  for (const line of markdown.split("\n")) {
-    if (line.startsWith("```")) {
-      code = code ? null : add(add(documentPreview, "pre"), "code");
-      block = null;
-    } else if (code) {
-      code.append(line + "\n");
-    } else if (!line.trim()) {
-      block = null;
-    } else if (/^#{1,6} /.test(line)) {
-      const level = Math.min(6, line.indexOf(" ") + 2);
-      appendMarkdownLine(add(documentPreview, `h${level}`), line.slice(line.indexOf(" ") + 1));
-      block = null;
-    } else if (/^[-*+] /.test(line)) {
-      if (block?.tagName !== "UL") block = add(documentPreview, "ul");
-      appendMarkdownLine(add(block, "li"), line.slice(2));
-    } else {
-      if (block?.tagName !== "P") block = add(documentPreview, "p");
-      else block.append(" ");
-      appendMarkdownLine(block, line);
-    }
-  }
+  renderMarkdownBlocks(documentPreview, markdown, appendMarkdownLine);
 }
 
 async function ensureSelectedDocument() {

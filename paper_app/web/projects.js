@@ -223,8 +223,12 @@ function renderBrowser(result, commit) {
   } else {
     const preview = byId("project-preview");
     preview.hidden = false;
-    if (result.preview === "text") preview.textContent = result.text || "Empty file";
-    else {
+    if (result.preview === "text" && result.text && /\.(?:md|markdown|mdown|mkd)$/i.test(result.path)) {
+      renderMarkdownBlocks(preview, result.text, (parent, text) => parent.append(text));
+    } else if (result.preview === "text") {
+      preview.replaceChildren();
+      add(preview, "pre", result.text || "Empty file");
+    } else {
       const message = result.preview === "binary" ? "Binary file" : "File is too large to preview";
       preview.textContent = `${message} · ${result.size.toLocaleString()} bytes`;
     }

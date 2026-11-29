@@ -431,6 +431,13 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 }
 .document-preview h3 { font-size: 1.5rem; margin: .8rem 0; }
 .document-preview h4 { font-size: 1.15rem; margin: .8rem 0 .4rem; }
+.markdown-table { overflow-x: auto; }
+.markdown-table table { border-collapse: collapse; }
+.markdown-table :is(th, td) { border: 1px solid var(--line); padding: .35rem .6rem; }
+.markdown-table .markdown-align-left { text-align: left; }
+.markdown-table .markdown-align-center { text-align: center; }
+.markdown-table .markdown-align-right { text-align: right; }
+.project-preview pre { margin: 0; }
 .document-preview pre {
   padding: .7rem;
   border-radius: .4rem;
