@@ -57,6 +57,8 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const window = element();
   const document = {getElementById: control, createElement: element, activeElement: null};
   save.focus = () => { document.activeElement = save; };
+  const recover = control("project-recover-settings");
+  recover.focus = () => { document.activeElement = recover; };
   vm.runInNewContext(source, {document, window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
   const submit = () => edit.listeners.submit({preventDefault() {}, currentTarget: edit});
@@ -69,10 +71,12 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   assert.equal(edit.elements.description.value, "My draft");
   assert.equal(control("project-history-panel").hidden, false);
+  save.focus();
   submit();
   await settle();
   assert.equal(edit.elements.description.value, "My draft");
   assert.equal(save.disabled, true);
+  assert.equal(document.activeElement, recover);
   assert.match(status.textContent, /project changed/);
   location.search = "?id=2";
   window.listeners.popstate();
@@ -85,9 +89,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   assert.deepEqual(revisions, [1]);
 
-  const recover = control("project-recover-settings");
   assert.equal(recover.hidden, false);
-  document.activeElement = recover;
   recover.listeners.click();
   await settle();
   assert.equal(edit.elements.title.value, "Updated elsewhere");

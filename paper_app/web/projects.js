@@ -466,8 +466,9 @@ submit("project-edit", async form => {
       ...submittedSettings}));
   } catch (error) {
     if (error.status !== 409) throw error;
-    saveProject.disabled = true;
     recoverSettings.hidden = false;
+    if (document.activeElement === saveProject) recoverSettings.focus();
+    saveProject.disabled = true;
     status.textContent = "This project changed. Reload the latest details to review your edits before saving again.";
     return;
   }
