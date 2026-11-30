@@ -478,9 +478,18 @@ submit("project-edit", async form => {
     status.textContent = "Project saved. Refresh to update the project list.";
   });
 });
-recoverSettings.addEventListener("click", () => run(async () => {
+recoverSettings.addEventListener("click", async () => {
+  if (busy || !current || recoverSettings.hidden) return;
   const previousProject = current;
-  const {project} = await api(`projects?id=${previousProject.id}`);
+  status.textContent = "";
+  let project;
+  try {
+    ({project} = await api(`projects?id=${previousProject.id}`));
+  } catch (error) {
+    if (current === previousProject) status.textContent = error.message;
+    return;
+  }
+  if (current !== previousProject) return;
   const focusedRecovery = document.activeElement === recoverSettings;
   showProject(project, {preserveEditsAgainst: previousProject});
   if (project.access === "read") {
@@ -489,7 +498,7 @@ recoverSettings.addEventListener("click", () => run(async () => {
   }
   if (focusedRecovery) saveProject.focus();
   status.textContent = "Latest project details loaded. Review your edits before saving.";
-}));
+});
 submit("project-link", async form => {
   const {project} = await api("projects", {action: "link_experiment", id: current.id,
     experiment_id: Number(form.elements.experiment.value)});

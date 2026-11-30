@@ -13,6 +13,8 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     access: "owner", branches: {}, experiments: []};
   let listUnavailable = false;
   let pendingSave;
+  let pendingRecovery;
+  const otherProject = {...project, id: 3, title: "Other project", description: "Other description"};
 
   function element() {
     return {
@@ -40,7 +42,10 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
       case "account": return {account: {id: 1}};
       case "experiments": return {experiments: []};
       case "git-tokens": return {tokens: []};
-      case "projects?id=2": return {project};
+      case "projects?id=2":
+        await pendingRecovery;
+        return {project};
+      case "projects?id=3": return {project: otherProject};
       case "projects":
         if (!data) {
           if (listUnavailable) throw new Error("List unavailable");
@@ -123,6 +128,24 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   assert.deepEqual(revisions, [1, 2, 3, 4]);
   assert.equal(control("project-description").textContent, "Typed while saving");
+
+  project = {...project, revision: 6};
+  submit();
+  await settle();
+  assert.equal(recover.hidden, false);
+  let finishRecovery;
+  pendingRecovery = new Promise(resolve => { finishRecovery = resolve; });
+  recover.listeners.click();
+  location.search = "?id=3";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.title.value, "Other project");
+  edit.elements.description.value = "Other project's draft";
+  finishRecovery();
+  await settle();
+  assert.equal(edit.elements.title.value, "Other project");
+  assert.equal(edit.elements.description.value, "Other project's draft");
+  assert.doesNotMatch(status.textContent, /Review your edits/);
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
