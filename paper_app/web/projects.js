@@ -16,6 +16,7 @@ const previousCommits = byId("project-history-previous");
 const nextCommits = byId("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
 let account, projects = [], experiments = [], current, busy;
+let recoveringSettings = false;
 
 function add(parent, tag, text) {
   const node = document.createElement(tag);
@@ -54,6 +55,8 @@ function showProject(project, {preserveEditsAgainst} = {}) {
   current = project;
   saveProject.disabled = false;
   recoverSettings.hidden = true;
+  recoveringSettings = false;
+  recoverSettings.setAttribute("aria-disabled", "false");
   ++browserRequest;
   browserResult = undefined;
   byId("project-detail").hidden = !project;
@@ -479,8 +482,10 @@ submit("project-edit", async form => {
   });
 });
 recoverSettings.addEventListener("click", async () => {
-  if (busy || !current || recoverSettings.hidden) return;
+  if (busy || !current || recoverSettings.hidden || recoveringSettings) return;
   const previousProject = current;
+  recoveringSettings = true;
+  recoverSettings.setAttribute("aria-disabled", "true");
   status.textContent = "";
   let project;
   try {
@@ -488,6 +493,11 @@ recoverSettings.addEventListener("click", async () => {
   } catch (error) {
     if (current === previousProject) status.textContent = error.message;
     return;
+  } finally {
+    if (current === previousProject) {
+      recoveringSettings = false;
+      recoverSettings.setAttribute("aria-disabled", "false");
+    }
   }
   if (current !== previousProject) return;
   const focusedRecovery = document.activeElement === recoverSettings;

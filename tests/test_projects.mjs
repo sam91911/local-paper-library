@@ -14,6 +14,8 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   let listUnavailable = false;
   let pendingSave;
   let pendingRecovery;
+  let recoveryReads = 0;
+  let recoveryError;
   const otherProject = {...project, id: 3, title: "Other project", description: "Other description"};
 
   function element() {
@@ -43,7 +45,9 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
       case "experiments": return {experiments: []};
       case "git-tokens": return {tokens: []};
       case "projects?id=2":
+        recoveryReads++;
         await pendingRecovery;
+        if (recoveryError) throw recoveryError;
         return {project};
       case "projects?id=3": return {project: otherProject};
       case "projects":
@@ -95,6 +99,19 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.deepEqual(revisions, [1]);
 
   assert.equal(recover.hidden, false);
+  let finishFirstRecovery;
+  pendingRecovery = new Promise(resolve => { finishFirstRecovery = resolve; });
+  const firstRead = recoveryReads;
+  recover.listeners.click();
+  recover.listeners.click();
+  assert.equal(recoveryReads, firstRead + 1);
+  assert.equal(document.activeElement, recover);
+  recoveryError = new Error("Reload unavailable");
+  finishFirstRecovery();
+  await settle();
+  assert.match(status.textContent, /Reload unavailable/);
+  assert.equal(recover.hidden, false);
+  recoveryError = undefined;
   recover.listeners.click();
   await settle();
   assert.equal(edit.elements.title.value, "Updated elsewhere");
