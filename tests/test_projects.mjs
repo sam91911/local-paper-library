@@ -10,8 +10,13 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const controls = new Map();
   const revisions = [];
   let project = {id: 2, title: "Old title", description: "", revision: 1,
-    access: "owner", branches: {}, experiments: []};
+    access: "owner", branches: {main: "tip"}, default_branch: "main", experiments: []};
   let listUnavailable = false;
+  let pendingSave;
+  let pendingRecovery;
+  let recoveryReads = 0;
+  let recoveryError;
+  const otherProject = {...project, id: 3, title: "Other project", description: "Other description"};
 
   function element() {
     return {
@@ -29,7 +34,9 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     return controls.get(id);
   }
   control("project-picker").elements.project = element();
-  control("project-link").elements.experiment = element();
+  const link = control("project-link");
+  link.elements.experiment = element();
+  link.contains = node => node === link.elements.experiment;
   const edit = control("project-edit");
   const save = element();
   edit.querySelector = () => save;
@@ -37,9 +44,14 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const api = async (route, data) => {
     switch (route) {
       case "account": return {account: {id: 1}};
-      case "experiments": return {experiments: []};
+      case "experiments": return {experiments: [{id: 1, owner_id: 1, title: "Experiment"}]};
       case "git-tokens": return {tokens: []};
-      case "projects?id=2": return {project};
+      case "projects?id=2":
+        recoveryReads++;
+        await pendingRecovery;
+        if (recoveryError) throw recoveryError;
+        return {project};
+      case "projects?id=3": return {project: otherProject};
       case "projects":
         if (!data) {
           if (listUnavailable) throw new Error("List unavailable");
@@ -47,44 +59,150 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
         }
         revisions.push(data.revision);
         if (data.revision !== project.revision) throw Object.assign(new Error("Conflict"), {status: 409});
+        await pendingSave;
         project = {...project, description: data.description, revision: project.revision + 1};
         return {project};
       default: throw new Error("Repository unavailable");
     }
   };
-  vm.runInNewContext(source, {document: {getElementById: control, createElement: element},
-    window: element(), api, location, URLSearchParams});
+  const window = element();
+  const document = {getElementById: control, createElement: element, activeElement: null};
+  save.focus = () => { document.activeElement = save; };
+  const recover = control("project-recover-settings");
+  edit.contains = node => [save, recover, ...Object.values(edit.elements)].includes(node);
+  recover.focus = () => { document.activeElement = recover; };
+  vm.runInNewContext(source, {document, window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
   const submit = () => edit.listeners.submit({preventDefault() {}, currentTarget: edit});
   const status = control("project-status");
   await settle();
   project = {...project, title: "Updated elsewhere", revision: 2};
   edit.elements.description.value = "My draft";
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.description.value, "My draft");
+  assert.equal(control("project-history-panel").hidden, false);
+  save.focus();
   submit();
   await settle();
   assert.equal(edit.elements.description.value, "My draft");
   assert.equal(save.disabled, true);
+  assert.equal(document.activeElement, recover);
+  assert.match(status.textContent, /project changed/);
+  location.search = "?id=2";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.description.value, "My draft");
+  assert.equal(save.disabled, true);
+  assert.equal(control("project-history-panel").hidden, true);
   assert.match(status.textContent, /project changed/);
   submit();
   await settle();
   assert.deepEqual(revisions, [1]);
 
-  control("project-refresh").listeners.click();
+  assert.equal(recover.hidden, false);
+  let finishFirstRecovery;
+  pendingRecovery = new Promise(resolve => { finishFirstRecovery = resolve; });
+  const firstRead = recoveryReads;
+  recover.listeners.click();
+  recover.listeners.click();
+  assert.equal(recoveryReads, firstRead + 1);
+  assert.equal(document.activeElement, recover);
+  recoveryError = new Error("Reload unavailable");
+  finishFirstRecovery();
+  await settle();
+  assert.match(status.textContent, /Reload unavailable/);
+  assert.equal(recover.hidden, false);
+  recoveryError = undefined;
+  recover.listeners.click();
   await settle();
   assert.equal(edit.elements.title.value, "Updated elsewhere");
+  assert.equal(edit.elements.description.value, "My draft");
   assert.equal(save.disabled, false);
-  edit.elements.description.value = "My draft";
+  assert.equal(recover.hidden, true);
+  assert.equal(document.activeElement, save);
+  assert.match(status.textContent, /Review your edits/);
+  assert.deepEqual(revisions, [1]);
   listUnavailable = true;
+  const settings = control("project-settings-menu");
+  settings.open = true;
   submit();
   await settle();
   assert.deepEqual(revisions, [1, 2]);
   assert.equal(control("project-description").textContent, "My draft");
+  assert.equal(settings.open, true);
   assert.match(status.textContent, /^Project saved\. Refresh/);
+
+  let finishSave;
+  pendingSave = new Promise(resolve => { finishSave = resolve; });
+  edit.elements.description.value = "Second save";
+  submit();
+  edit.elements.description.value = "Typed while saving";
+  finishSave();
+  await settle();
+  assert.equal(control("project-description").textContent, "Second save");
+  assert.equal(edit.elements.description.value, "Typed while saving");
+  assert.equal(settings.open, true);
+  submit();
+  await settle();
+  assert.deepEqual(revisions, [1, 2, 3, 4]);
+  assert.equal(control("project-description").textContent, "Typed while saving");
+
+  project = {...project, revision: 6};
+  submit();
+  await settle();
+  assert.equal(recover.hidden, false);
+  let finishRecovery;
+  pendingRecovery = new Promise(resolve => { finishRecovery = resolve; });
+  recover.listeners.click();
+  location.search = "?id=3";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.title.value, "Other project");
+  edit.elements.description.value = "Other project's draft";
+  finishRecovery();
+  await settle();
+  assert.equal(edit.elements.title.value, "Other project");
+  assert.equal(edit.elements.description.value, "Other project's draft");
+  assert.doesNotMatch(status.textContent, /Review your edits/);
+
+  const settingsSummary = control("project-settings-summary");
+  settingsSummary.focus = () => { document.activeElement = settingsSummary; };
+  for (const focusedField of [edit.elements.description, link.elements.experiment, control("project-picker")]) {
+    project = {...project, access: "owner"};
+    location.search = "?id=2";
+    window.listeners.popstate();
+    await settle();
+    settings.open = true;
+    assert.equal(link.hidden, false);
+    project = {...project, revision: project.revision + 1, access: "read"};
+    save.focus();
+    submit();
+    await settle();
+    assert.equal(document.activeElement, recover);
+    let finishReadOnlyRecovery;
+    pendingRecovery = new Promise(resolve => { finishReadOnlyRecovery = resolve; });
+    recover.listeners.click();
+    document.activeElement = focusedField;
+    finishReadOnlyRecovery();
+    await settle();
+    assert.equal(edit.hidden, true);
+    assert.equal(link.hidden, true);
+    assert.equal(settings.open, true);
+    const expectedFocus = focusedField === control("project-picker") ? focusedField : settingsSummary;
+    assert.ok(document.activeElement === expectedFocus, "focus should move only from a form that was hidden");
+    assert.match(status.textContent, /read-only/);
+    location.search = "?id=3";
+    window.listeners.popstate();
+    await settle();
+  }
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
   const controls = new Map();
   const copied = [];
+  const document = {getElementById: control, createElement: element, activeElement: null};
   function element() {
     return {
       elements: {title: {}, description: {}, project: {}, experiment: {}, kind: {}, resource_id: {}},
@@ -94,7 +212,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       querySelector() { return element(); },
       addEventListener(type, listener) { this.listeners[type] = listener; },
       children: [],
-      focus() { this.focused = true; },
+      focus() { this.focused = true; document.activeElement = this; },
       select() { this.selected = true; },
       style: {},
       replaceChildren() { this.children = []; },
@@ -134,7 +252,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       "/api/projects?id=2": {project},
       "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0": {
         kind: "file", branch: "experiment/7", path, commit, head: commit, preview: "text", text: "Review evidence",
-        history: [], previous_offset: null, next_offset: 30,
+        history: [{id: commit, subject: "Review evidence", author: "Codex", date: "2026-11-30"}],
+        previous_offset: null, next_offset: 30,
       },
       "/api/project-branches?id=2&base=main": {base: "main", branches: [
         {name: "main", tip: "abc", behind: 0, ahead: 0, common_ancestors: ["abc"]},
@@ -145,6 +264,9 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
         {name: "main", tip: "abc", behind: 1, ahead: 0, common_ancestors: ["abc"]},
       ]}};
     const pinnedFile = "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0";
+    if (url === pinnedFile.replace("experiment%2F7", "main")) {
+      return {ok: true, json: async () => ({...responses[pinnedFile], branch: "main"})};
+    }
     const pinnedPage = url === pinnedFile.replace("offset=0", "offset=30") + `&commit=${commit}`;
     const response = pinnedPage ? {...responses[pinnedFile], previous_offset: 0, next_offset: null}
       : url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
@@ -154,10 +276,15 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     if (url === pinnedFile.replace("docs%2Freview+notes.txt", "")) {
       return {ok: true, json: async () => ({...responses[pinnedFile], kind: "directory", path: "", entries: []})};
     }
+    if (url === pinnedFile.replace("docs%2Freview+notes.txt", "docs") + `&commit=${commit}`) {
+      const directory = {...responses[pinnedFile], kind: "directory", path: "docs",
+        entries: [{name: "review notes.txt", kind: "file"}]};
+      return {ok: true, json: async () => directory};
+    }
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
-  vm.runInNewContext(cloneSource + "\n" + source, {document: {getElementById: control, createElement: element},
+  vm.runInNewContext(cloneSource + "\n" + source, {document,
     window: element(), fetch, history, location, URLSearchParams,
     navigator: {clipboard}});
   await new Promise(setImmediate);
@@ -179,6 +306,23 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(control("project-permalink-status").textContent, "Copy the selected permalink.");
   await copyPermalink.listeners.click();
   assert.equal(control("project-latest-commit").children.filter(child => child.readOnly).length, 1);
+  let rejectMovedCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectMovedCopy = reject; });
+  copyPermalink.focus();
+  const movedCopy = copyPermalink.listeners.click();
+  const codeView = control("project-code-view");
+  codeView.focus();
+  rejectMovedCopy(new Error("Clipboard unavailable after focus moved"));
+  await movedCopy;
+  assert.ok(document.activeElement === codeView, "focus stays on Code");
+  assert.equal(fallback.hidden, false);
+  assert.equal(control("project-permalink-status").textContent, "Copy the permalink from the URL field.");
+  fallback.focus();
+  clipboard.writeText = writeText;
+  await copyPermalink.listeners.click();
+  assert.equal(copied.pop(), location.origin + permalink.href);
+  assert.ok(document.activeElement === copyPermalink, "focus returns to Copy permalink");
+  assert.equal(fallback.hidden, true);
   let rejectEarlierCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectEarlierCopy = reject; });
   const earlierCopy = copyPermalink.listeners.click();
@@ -202,6 +346,58 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     'git clone --branch experiment/7 "https://library.example/git/projects/2.git"',
     `git clone --branch experiment/7 "${ssh}"`,
   ]);
+
+  const cloneStatus = control("project-clone-status");
+  let rejectHttpsCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectHttpsCopy = reject; });
+  const httpsCopy = control("project-copy-clone").listeners.click();
+  assert.equal(cloneStatus.textContent, "");
+  clipboard.writeText = writeText;
+  await control("project-copy-ssh-clone").listeners.click();
+  assert.match(cloneStatus.textContent, /^SSH clone command copied/);
+  rejectHttpsCopy(new Error("Earlier HTTPS clipboard request failed"));
+  await httpsCopy;
+  assert.match(cloneStatus.textContent, /^SSH clone command copied/);
+
+  let resolveSshCopy;
+  clipboard.writeText = () => new Promise(resolve => { resolveSshCopy = resolve; });
+  const sshCopy = control("project-copy-ssh-clone").listeners.click();
+  assert.equal(cloneStatus.textContent, "");
+  clipboard.writeText = async () => { throw new Error("HTTPS clipboard request failed"); };
+  await control("project-copy-clone").listeners.click();
+  const httpsCommand = 'git clone --branch experiment/7 "https://library.example/git/projects/2.git"';
+  assert.equal(cloneStatus.textContent, httpsCommand);
+  resolveSshCopy();
+  await sshCopy;
+  assert.equal(cloneStatus.textContent, httpsCommand);
+
+  let rejectOtherBranchCopy;
+  const projectStatus = control("project-status");
+  projectStatus.textContent = "Project saved.";
+  clipboard.writeText = () => new Promise((_, reject) => { rejectOtherBranchCopy = reject; });
+  const otherBranchCopy = control("project-copy-clone").listeners.click();
+  const selectedBranch = control("project-browser-branch");
+  selectedBranch.value = "main";
+  await selectedBranch.listeners.change();
+  assert.equal(cloneStatus.textContent, "");
+  assert.equal(projectStatus.textContent, "Project saved.");
+  rejectOtherBranchCopy(new Error("Clipboard request failed after changing branches"));
+  await otherBranchCopy;
+  assert.equal(cloneStatus.textContent, "");
+  selectedBranch.value = "experiment/7";
+  await selectedBranch.listeners.change();
+
+  let rejectReturnedBranchCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectReturnedBranchCopy = reject; });
+  const returnedBranchCopy = control("project-copy-clone").listeners.click();
+  selectedBranch.value = "main";
+  await selectedBranch.listeners.change();
+  selectedBranch.value = "experiment/7";
+  await selectedBranch.listeners.change();
+  rejectReturnedBranchCopy(new Error("Clipboard request failed after returning to the branch"));
+  await returnedBranchCopy;
+  assert.equal(cloneStatus.textContent, "");
+  clipboard.writeText = writeText;
 
   let rejectCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
@@ -239,9 +435,25 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
   });
   assert.equal(new URLSearchParams(location.search).get("view"), "branches");
+  await mainActions[2].listeners.click();
+  assert.match(cloneStatus.textContent, /^Clone command copied/);
+  let rejectRowCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectRowCopy = reject; });
+  const pendingRowCopy = mainActions[2].listeners.click();
+  assert.equal(cloneStatus.textContent, "");
   experimentActions[1].listeners.click({preventDefault() {}});
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
   assert.equal(control("project-branch-panel").hidden, true);
+  assert.equal(control("project-history-view").focused, true);
+  rejectRowCopy(new Error("Clipboard request failed after leaving Branches"));
+  await pendingRowCopy;
+  assert.equal(cloneStatus.textContent, "");
+  clipboard.writeText = writeText;
+
+  await control("project-branches-view").listeners.click();
+  rows.children[0].children[3].children[0].children[0].listeners.click({preventDefault() {}});
+  assert.equal(control("project-code-view").focused, true);
+  await new Promise(setImmediate);
 
   project = {...project, default_branch: "experiment/7", git_ssh_url: undefined};
   location.search = "?id=2&path=docs%2Freview+notes.txt";
@@ -277,13 +489,30 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const commitsUrl = new URL(commitsLink.href, location.origin);
   assert.equal(commitsUrl.searchParams.get("branch"), "experiment/7");
   assert.equal(commitsUrl.searchParams.get("commit"), commit);
-  await control("project-history-view").listeners.click();
+  const historyControl = control("project-history-view");
+  historyControl.focused = false;
+  commitsLink.listeners.click({
+    metaKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(new URLSearchParams(location.search).get("view"), null);
+  assert.equal(historyControl.focused, false);
+  commitsLink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  assert.equal(historyControl.focused, true);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
   assert.equal(new URLSearchParams(location.search).get("view"), "commits");
-  await control("project-history-next").listeners.click();
+  const historyPanel = control("project-history-panel");
+  const nextPage = control("project-history-next").listeners.click();
+  assert.equal(historyPanel.focused, true);
+  assert.equal(control("project-history-next").disabled, true);
+  await nextPage;
+  assert.equal(control("project-history-next").disabled, true);
+  assert.equal(control("project-history-previous").disabled, false);
   assert.equal(new URLSearchParams(location.search).get("offset"), "30");
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  historyPanel.focused = false;
   await control("project-history-previous").listeners.click();
+  assert.equal(historyPanel.focused, true);
   await control("project-code-view").listeners.click();
   assert.equal(new URLSearchParams(location.search).get("view"), null);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
@@ -298,7 +527,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(codeUrl.get("path"), path);
   assert.equal(codeUrl.get("commit"), commit);
   assert.equal(tip.hidden, false);
-  await tip.listeners.click();
+  const tipCodeControl = control("project-code-view");
+  tipCodeControl.focused = false;
+  const tipNavigation = tip.listeners.click();
+  assert.equal(tipCodeControl.focused, true);
+  await tipNavigation;
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(tip.hidden, true);
@@ -309,6 +542,72 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await tip.listeners.click();
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).has("path"), false);
+  assert.equal(control("project-file-table").hidden, false);
+
+  const permalinkCodeControl = control("project-code-view");
+  permalinkCodeControl.focused = false;
+  const beforePermalink = location.search;
+  defaultPermalink.listeners.click({
+    metaKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(location.search, beforePermalink);
+  assert.equal(permalinkCodeControl.focused, false);
+  await defaultPermalink.listeners.click({preventDefault() {}});
+  assert.equal(permalinkCodeControl.focused, true);
+  await new Promise(setImmediate);
+  await control("project-history-view").listeners.click();
+  const commitLink = control("project-history").children[0].children[0];
+  const codeControl = control("project-code-view");
+  codeControl.focused = false;
+  commitLink.listeners.click({
+    ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(new URLSearchParams(location.search).get("view"), "commits");
+  assert.equal(codeControl.focused, false);
+  commitLink.listeners.click({preventDefault() {}});
+  assert.equal(new URLSearchParams(location.search).get("view"), null);
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  assert.equal(codeControl.focused, true);
+
+  await new Promise(setImmediate);
+  defaultPermalink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  const directoryLink = control("project-path").children.find(child => child.textContent === "docs");
+  codeControl.focused = false;
+  directoryLink.listeners.click({
+    ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(codeControl.focused, false);
+  assert.equal(new URLSearchParams(location.search).get("path"), path);
+  directoryLink.listeners.click({preventDefault() {}});
+  assert.equal(codeControl.focused, true);
+  assert.equal(new URLSearchParams(location.search).get("path"), "docs");
+  await new Promise(setImmediate);
+  const fileLink = control("project-files").children[1].children[0].children[0];
+  codeControl.focused = false;
+  fileLink.listeners.click({preventDefault() {}});
+  assert.equal(codeControl.focused, true);
+  const fileUrl = new URLSearchParams(location.search);
+  assert.equal(fileUrl.get("path"), path);
+  assert.equal(fileUrl.get("branch"), "experiment/7");
+  assert.equal(fileUrl.get("commit"), commit);
+
+  const branchControl = control("project-browser-branch");
+  branchControl.value = "main";
+  await branchControl.listeners.change();
+  const switchedBranch = new URLSearchParams(location.search);
+  assert.equal(switchedBranch.get("branch"), "main");
+  assert.equal(switchedBranch.get("path"), path);
+  assert.equal(switchedBranch.get("commit"), null);
+  assert.match(control("project-browser-status").textContent, /^Viewing main at /);
+  assert.equal(control("project-preview").hidden, false);
+
+  branchControl.value = "experiment/7";
+  await branchControl.listeners.change();
+  const fallbackBranch = new URLSearchParams(location.search);
+  assert.equal(fallbackBranch.get("path"), null);
+  assert.equal(fallbackBranch.get("commit"), null);
+  assert.match(control("project-browser-status").textContent, /^Viewing experiment\/7 at /);
   assert.equal(control("project-file-table").hidden, false);
 
   const mergePanel = control("project-merge-panel");

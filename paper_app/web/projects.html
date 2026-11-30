@@ -40,12 +40,13 @@
       <ul id="git-token-list" class="experiment-records"></ul>
     </details>
     <details id="project-settings-menu" class="toolbar-menu" hidden>
-      <summary>Project options</summary>
+      <summary id="project-settings-summary">Project options</summary>
       <p><a id="project-physical-experiments" href="/physical-experiments">Physical experiment proposals</a></p>
       <form id="project-edit" class="experiment-form" hidden>
         <label>Title <input name="title" required maxlength="160"></label>
         <label>Description <textarea name="description" maxlength="20000" rows="3"></textarea></label>
         <button>Save project details</button>
+        <button id="project-recover-settings" type="button" class="secondary" hidden>Reload and keep edits</button>
       </form>
       <form id="project-link" class="filters" hidden>
         <label>Computational experiment <select name="experiment" required></select></label>
@@ -107,6 +108,7 @@
       <section id="project-browser" aria-labelledby="project-browser-heading">
         <h3 id="project-browser-heading">Repository</h3>
         <p id="project-browser-status" role="status"></p>
+        <p id="project-clone-status" role="status"></p>
         <div id="project-file-view" class="repository-panel">
           <div class="repository-revision">
             <nav id="project-path" class="project-path" aria-label="Repository path"></nav>
@@ -131,7 +133,7 @@
             </table>
           </div>
         </section>
-        <section id="project-history-panel" class="repository-panel" aria-label="Commit history" hidden>
+        <section id="project-history-panel" class="repository-panel" aria-label="Commit history" tabindex="-1" hidden>
           <ol id="project-history" class="repository-log"></ol>
           <div class="file-actions">
             <button id="project-history-previous" type="button" class="secondary" disabled>Newer commits</button>
