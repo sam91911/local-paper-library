@@ -279,7 +279,16 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const commitsUrl = new URL(commitsLink.href, location.origin);
   assert.equal(commitsUrl.searchParams.get("branch"), "experiment/7");
   assert.equal(commitsUrl.searchParams.get("commit"), commit);
-  await control("project-history-view").listeners.click();
+  const historyControl = control("project-history-view");
+  historyControl.focused = false;
+  commitsLink.listeners.click({
+    metaKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(new URLSearchParams(location.search).get("view"), null);
+  assert.equal(historyControl.focused, false);
+  commitsLink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  assert.equal(historyControl.focused, true);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
   assert.equal(new URLSearchParams(location.search).get("view"), "commits");
   await control("project-history-next").listeners.click();

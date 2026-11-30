@@ -294,7 +294,8 @@ function renderBrowser(result, commit) {
   const revision = byId("project-latest-commit");
   const headline = result.history.find(entry => entry.id === result.commit);
   if (headline) add(revision, "span", `${headline.subject || "(no commit message)"} · ${headline.author} · `);
-  repositoryLink(revision, "View commits", {path: result.path, commit, view: "commits"});
+  repositoryLink(revision, "View commits",
+    {path: result.path, commit, view: "commits"}, byId("project-history-view"));
   if (browserView === "files") {
     revision.append(" · ");
     const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
