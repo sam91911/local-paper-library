@@ -237,6 +237,12 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   experimentActions[1].listeners.click({preventDefault() {}});
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
   assert.equal(control("project-branch-panel").hidden, true);
+  assert.equal(control("project-history-view").focused, true);
+
+  await control("project-branches-view").listeners.click();
+  rows.children[0].children[3].children[0].children[0].listeners.click({preventDefault() {}});
+  assert.equal(control("project-code-view").focused, true);
+  await new Promise(setImmediate);
 
   project = {...project, default_branch: "experiment/7", git_ssh_url: undefined};
   location.search = "?id=2&path=docs%2Freview+notes.txt";
