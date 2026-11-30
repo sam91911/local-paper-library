@@ -337,6 +337,24 @@ class PostgreSQLTests(unittest.TestCase):
             "title": "Report discussion", "markdown": f"Next step, @{pilot['human_username']}.",
             "report_document_id": document, "recipients": [pilot["human_username"]],
         })["document_id"]
+        scope = {"project_id": project["id"]}
+        log = self.api("/api/logs", target=source, key=key, data={
+            **scope, "title": "Replicate result", "body": "Start with the pilot.",
+        })["id"]
+        continuation = self.api("/api/logs", target=source, key=key, data={
+            **scope, "parent_id": log, "title": "Second run", "body": "Recorded the measurements.",
+        })["id"]
+        issue = self.api("/api/project-issues", target=source, key=key, data={
+            **scope, "title": "Verify new baseline", "body": "Check the units.", "assignee": agent_username,
+        })["id"]
+        self.api("/api/project-issues", target=source, key=key, data={
+            **scope, "id": issue, "action": "comment", "body": "Reviewed the units.",
+        })
+        task = self.api("/api/tasks", target=source, key=key, data={
+            "title": "Check 100% of samples", "tags": ["Measurement"],
+        })["id"]
+        log_path = f"/api/logs?project_id={project['id']}&id={log}"
+        issue_path = f"/api/project-issues?project_id={project['id']}&id={issue}"
         metric_path = f"/api/paper-metrics?paper_id={pilot['paper']}"
         original_metrics = self.api(metric_path, target=source, key=key)["metrics"]
         metric_id = next(row["id"] for row in original_metrics if row["metric"] == "manual check")
@@ -369,6 +387,14 @@ class PostgreSQLTests(unittest.TestCase):
         self.assertFalse(schedule["runs"][0]["success"])
         self.assertEqual(schedule["failures"], 1)
         self.assertEqual(self.api(f"/api/projects?id={project['id']}", key=key)["project"], project)
+        branch = self.api(log_path, key=key)
+        self.assertEqual([(row["id"], row["parent_id"], row["root_id"]) for row in branch["logs"]],
+                         [(continuation, log, log)])
+        self.assertEqual(self.api(issue_path, key=key)["comments"][0]["body"], "Reviewed the units.")
+        self.assertEqual(self.api("/api/tasks?q=100%25&tag=measurement", key=key)["tasks"][0]["id"], task)
+        self.assertGreater(self.api("/api/logs", key=key, data={
+            **scope, "parent_id": continuation, "title": "After migration", "body": "Continue.",
+        })["id"], continuation)
         self.assertEqual(self.api(f"/api/document?id={discussion}", key=key)["document"]["report_document_id"], document)
         self.assertEqual(self.api("/api/mentions", cookie=cookie)["mentions"][0]["url"],
                          f"/discussions?document={discussion}")
@@ -395,5 +421,7 @@ class PostgreSQLTests(unittest.TestCase):
             self.target.pdf_dir.rename(self.root / "cutover-pdfs")
             shutil.copytree(backup_pdfs, target.pdf_dir)
             self.assertEqual(self.api(goals_path, key=key, target=target), expected_goals)
+            self.assertEqual(self.api(log_path, key=key, target=target)["log"]["body"], "Start with the pilot.")
+            self.assertEqual(self.api(issue_path, key=key, target=target)["issue"]["assignee"], agent_username)
             self.assertEqual(integrity.check(target), integrity.check(self.target))
             self.assertEqual(self.api(f"/papers/{pilot['paper']}/source.pdf", target=target, key=key), original_bytes)

@@ -3,7 +3,7 @@
 import re
 from datetime import date
 
-from . import accounts, findings, sharing
+from . import accounts, findings, sharing, tags
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -23,18 +23,35 @@ CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_id);
 STATUSES = ("open", "in_progress", "closed")
 
 
-def read(db, account, *, actionable=False):
+def read(db, account, *, actionable=False, query=None, tag=None):
     owner = sharing.owner_sql("t.owner_id")
     scope = ("t.status<>'closed' AND (t.assignee_id=:viewer OR (t.assignee_id IS NULL AND t.owner_id=:viewer))"
              if actionable else f"{owner} OR t.assignee_id=:viewer")
-    return {"tasks": [dict(row, can_manage=bool(row["can_manage"])) for row in db.execute(f"""
+    params = sharing.viewer_params(account)
+    filters = [f"({scope})"]
+    if query:
+        query = query.strip()
+        if len(query) > 160 or "\x00" in query:
+            raise ValueError("Search using up to 160 characters.")
+        words = query.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        params["search"] = f"%{words}%"
+        filters.append("""(LOWER(t.title) LIKE :search ESCAPE '!' OR LOWER(t.description) LIKE :search ESCAPE '!'
+                       OR LOWER(a.username) LIKE :search ESCAPE '!' OR CAST(t.id AS TEXT)=:task_number)""")
+        params["task_number"] = query.removeprefix("#")
+    if tag is not None:
+        params["tag"] = tags.key(tag)
+        filters.append("EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id=t.id AND tt.tag=:tag)")
+    items = [dict(row, can_manage=bool(row["can_manage"])) for row in db.execute(f"""
         SELECT t.*, o.username AS creator, a.username AS assignee, {owner} AS can_manage
         FROM tasks t JOIN accounts o ON o.id=t.owner_id
         LEFT JOIN accounts a ON a.id=t.assignee_id
-        WHERE {scope}
+        WHERE {" AND ".join(filters)}
         ORDER BY CASE WHEN t.status='closed' THEN 1 ELSE 0 END,
                  CASE WHEN t.due_on IS NULL THEN 1 ELSE 0 END, t.due_on, t.id DESC
-    """, sharing.viewer_params(account))]}
+    """, params)]
+    if not actionable:
+        tags.attach(db, "task", items, include_keys=True)
+    return {"tasks": items}
 
 
 def update(db, account, data):
@@ -99,4 +116,6 @@ def update(db, account, data):
             UPDATE tasks SET title=?,description=?,status=?,due_on=?,issue_url=?,assignee_id=?,revision=revision+1
             WHERE id=?
         """, (*values, task_id))
+    if "tags" in data:
+        tags.save(db, "task", task_id, data["tags"])
     return {"id": task_id}

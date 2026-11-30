@@ -30,8 +30,9 @@ async function editor(api) {
   const filter = getElementById('task-filter');
   const list = getElementById('task-list');
   filter.value = '';
+  getElementById('task-search').value = '';
   form.elements = Object.fromEntries(
-    ['title', 'description', 'assignee', 'due_on', 'issue_url', 'status'].map(name => [name, {...element(), value: ''}]),
+    ['title', 'description', 'assignee', 'due_on', 'issue_url', 'status', 'tags'].map(name => [name, {...element(), value: ''}]),
   );
   form.querySelector = () => save;
   form.reset = () => {
@@ -44,6 +45,8 @@ async function editor(api) {
   form.elements.description.value = 'Keep my draft';
   return {
     form, save, filter, list, editListedTask,
+    search: getElementById('task-search'),
+    tag: getElementById('task-tag'),
     status: getElementById('task-status'),
     submit: () => form.listeners.submit({preventDefault() {}}),
   };
@@ -93,4 +96,22 @@ test('a successful save reports success when refreshing the task list fails', as
   assert.equal(ui.form.hidden, true);
   assert.equal(ui.save.disabled, false);
   assert.equal(ui.status.textContent, 'Task saved. Reload the page to refresh the task list.');
+});
+
+
+test('search and normalized tag filters combine across task fields', async () => {
+  const tagged = {...task, tags: ['Straße'], tag_keys: ['strasse'], description: 'Read the source'};
+  const second = {...task, id: 8, tags: ['STRASSE'], tag_keys: ['strasse'], description: 'Inspect other evidence'};
+  const ui = await editor(async route => route === 'account' ? {account: {id: 1}} : {tasks: [tagged, second]});
+  ui.tag.value = 'strasse';
+  ui.tag.listeners.change();
+  assert.equal(ui.list.children.length, 2);
+  ui.search.value = 'read the source';
+  ui.search.listeners.input();
+  assert.match(ui.list.children[0].children[0].children[0].textContent, /^#7 /);
+  assert.equal(ui.list.children.length, 1);
+  ui.search.value = '#8';
+  ui.search.listeners.input();
+  assert.match(ui.list.children[0].children[0].children[0].textContent, /^#8 /);
+  assert.equal(ui.list.children.length, 1);
 });

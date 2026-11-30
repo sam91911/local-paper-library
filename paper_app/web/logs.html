@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Logs · Paper Library</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="workspace-shell">
+<!-- workspace-shell -->
+<header class="page-header"><h1>Logs</h1></header>
+<main class="page-content" id="workspace-content" tabindex="-1">
+  <p id="log-status" role="status"></p>
+  <p id="log-sign-in" hidden><a href="/account">Sign in to view logs</a></p>
+  <div id="log-workspace" hidden>
+    <div class="task-toolbar">
+      <label>Scope <select id="log-project"><option value="">Personal logs</option></select></label>
+      <a id="log-project-link" hidden>Back to project</a>
+      <a id="log-list-link" hidden>All logs in this scope</a>
+    </div>
+    <article id="log-detail" hidden>
+      <h2 id="log-title"></h2>
+      <p id="log-meta"></p>
+      <p id="log-links"></p>
+      <div id="log-body" class="task-description"></div>
+    </article>
+    <div id="log-actions" class="task-toolbar" hidden>
+      <button id="log-new" type="button">Start a new log type</button>
+      <button id="log-continue" type="button" hidden>Continue this log</button>
+    </div>
+    <form id="log-form" class="task-card" hidden>
+      <h2 id="log-form-title"></h2>
+      <label>Title <input name="title" maxlength="160" required></label>
+      <label>Log text <textarea name="body" maxlength="50000" rows="10" required></textarea></label>
+      <button>Save log</button>
+      <button id="log-cancel" class="secondary" type="button">Cancel</button>
+    </form>
+    <h2 id="log-list-title">Recent logs</h2>
+    <ul id="log-list" class="task-list" aria-labelledby="log-list-title"></ul>
+    <a id="log-older" hidden>Older logs</a>
+  </div>
+</main>
+<script src="/assets/api.js"></script>
+<script src="/assets/logs.js"></script>
+</body>
+</html>
