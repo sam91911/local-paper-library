@@ -299,7 +299,7 @@ function renderBrowser(result, commit) {
   if (browserView === "files") {
     revision.append(" · ");
     const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
-    repositoryLink(revision, "Permalink", permalink);
+    repositoryLink(revision, "Permalink", permalink, byId("project-code-view"));
     const url = location.origin + browserUrl(permalink);
     revision.append(" ");
     const request = browserRequest;

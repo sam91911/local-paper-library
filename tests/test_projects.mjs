@@ -325,7 +325,16 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).has("path"), false);
   assert.equal(control("project-file-table").hidden, false);
+  const permalinkCodeControl = control("project-code-view");
+  permalinkCodeControl.focused = false;
+  const beforePermalink = location.search;
+  defaultPermalink.listeners.click({
+    metaKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(location.search, beforePermalink);
+  assert.equal(permalinkCodeControl.focused, false);
   await defaultPermalink.listeners.click({preventDefault() {}});
+  assert.equal(permalinkCodeControl.focused, true);
   await new Promise(setImmediate);
   await control("project-history-view").listeners.click();
   const commitLink = control("project-history").children[0].children[0];
