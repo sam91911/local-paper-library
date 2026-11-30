@@ -394,6 +394,7 @@ branchBase.addEventListener("change", () => selectBrowserView("branches"));
 function pageHistory(offset) {
   if (browserResult && offset !== null) {
     const {path, pinnedCommit} = browserResult;
+    byId("project-history-panel").focus();
     return navigateBrowser({path, commit: pinnedCommit, offset});
   }
 }
