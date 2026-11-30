@@ -10,7 +10,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const controls = new Map();
   const revisions = [];
   let project = {id: 2, title: "Old title", description: "", revision: 1,
-    access: "owner", branches: {}, experiments: []};
+    access: "owner", branches: {main: "tip"}, default_branch: "main", experiments: []};
   let listUnavailable = false;
   let pendingSave;
   let pendingRecovery;
@@ -34,7 +34,9 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     return controls.get(id);
   }
   control("project-picker").elements.project = element();
-  control("project-link").elements.experiment = element();
+  const link = control("project-link");
+  link.elements.experiment = element();
+  link.contains = node => node === link.elements.experiment;
   const edit = control("project-edit");
   const save = element();
   edit.querySelector = () => save;
@@ -42,7 +44,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const api = async (route, data) => {
     switch (route) {
       case "account": return {account: {id: 1}};
-      case "experiments": return {experiments: []};
+      case "experiments": return {experiments: [{id: 1, owner_id: 1, title: "Experiment"}]};
       case "git-tokens": return {tokens: []};
       case "projects?id=2":
         recoveryReads++;
@@ -167,25 +169,34 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
 
   const settingsSummary = control("project-settings-summary");
   settingsSummary.focus = () => { document.activeElement = settingsSummary; };
-  location.search = "?id=2";
-  window.listeners.popstate();
-  await settle();
-  settings.open = true;
-  project = {...project, revision: 7, access: "read"};
-  save.focus();
-  submit();
-  await settle();
-  assert.equal(document.activeElement, recover);
-  let finishReadOnlyRecovery;
-  pendingRecovery = new Promise(resolve => { finishReadOnlyRecovery = resolve; });
-  recover.listeners.click();
-  document.activeElement = edit.elements.description;
-  finishReadOnlyRecovery();
-  await settle();
-  assert.equal(edit.hidden, true);
-  assert.equal(settings.open, true);
-  assert.ok(document.activeElement === settingsSummary, "focus should move out of the hidden form");
-  assert.match(status.textContent, /read-only/);
+  for (const focusedField of [edit.elements.description, link.elements.experiment, control("project-picker")]) {
+    project = {...project, access: "owner"};
+    location.search = "?id=2";
+    window.listeners.popstate();
+    await settle();
+    settings.open = true;
+    assert.equal(link.hidden, false);
+    project = {...project, revision: project.revision + 1, access: "read"};
+    save.focus();
+    submit();
+    await settle();
+    assert.equal(document.activeElement, recover);
+    let finishReadOnlyRecovery;
+    pendingRecovery = new Promise(resolve => { finishReadOnlyRecovery = resolve; });
+    recover.listeners.click();
+    document.activeElement = focusedField;
+    finishReadOnlyRecovery();
+    await settle();
+    assert.equal(edit.hidden, true);
+    assert.equal(link.hidden, true);
+    assert.equal(settings.open, true);
+    const expectedFocus = focusedField === control("project-picker") ? focusedField : settingsSummary;
+    assert.ok(document.activeElement === expectedFocus, "focus should move only from a form that was hidden");
+    assert.match(status.textContent, /read-only/);
+    location.search = "?id=3";
+    window.listeners.popstate();
+    await settle();
+  }
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
