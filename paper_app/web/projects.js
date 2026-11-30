@@ -317,12 +317,16 @@ function renderBrowser(result, commit) {
     const request = browserRequest;
     let fallback;
     let latestAttempt = 0;
-    browserButton(revision, "Copy permalink", async () => {
+    const copyPermalink = browserButton(revision, "Copy permalink", async () => {
+      const initialFocus = document.activeElement;
       const attempt = ++latestAttempt;
       try {
         await navigator.clipboard.writeText(url);
         if (request !== browserRequest || attempt !== latestAttempt) return;
-        if (fallback) fallback.hidden = true;
+        if (fallback) {
+          if (document.activeElement === fallback) copyPermalink.focus();
+          fallback.hidden = true;
+        }
         permalinkStatus.textContent = "Permalink copied.";
       } catch {
         if (request !== browserRequest || attempt !== latestAttempt) return;
@@ -334,9 +338,13 @@ function renderBrowser(result, commit) {
           fallback.setAttribute("aria-label", "Permalink URL");
         }
         fallback.hidden = false;
-        permalinkStatus.textContent = "Copy the selected permalink.";
-        fallback.focus();
-        fallback.select();
+        if (document.activeElement === initialFocus) {
+          fallback.focus();
+          fallback.select();
+          permalinkStatus.textContent = "Copy the selected permalink.";
+        } else {
+          permalinkStatus.textContent = "Copy the permalink from the URL field.";
+        }
       }
     });
   }

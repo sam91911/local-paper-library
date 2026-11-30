@@ -202,6 +202,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
   const controls = new Map();
   const copied = [];
+  const document = {getElementById: control, createElement: element, activeElement: null};
   function element() {
     return {
       elements: {title: {}, description: {}, project: {}, experiment: {}, kind: {}, resource_id: {}},
@@ -211,7 +212,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       querySelector() { return element(); },
       addEventListener(type, listener) { this.listeners[type] = listener; },
       children: [],
-      focus() { this.focused = true; },
+      focus() { this.focused = true; document.activeElement = this; },
       select() { this.selected = true; },
       style: {},
       replaceChildren() { this.children = []; },
@@ -278,7 +279,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
-  vm.runInNewContext(cloneSource + "\n" + source, {document: {getElementById: control, createElement: element},
+  vm.runInNewContext(cloneSource + "\n" + source, {document,
     window: element(), fetch, history, location, URLSearchParams,
     navigator: {clipboard}});
   await new Promise(setImmediate);
@@ -300,6 +301,23 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(control("project-permalink-status").textContent, "Copy the selected permalink.");
   await copyPermalink.listeners.click();
   assert.equal(control("project-latest-commit").children.filter(child => child.readOnly).length, 1);
+  let rejectMovedCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectMovedCopy = reject; });
+  copyPermalink.focus();
+  const movedCopy = copyPermalink.listeners.click();
+  const codeView = control("project-code-view");
+  codeView.focus();
+  rejectMovedCopy(new Error("Clipboard unavailable after focus moved"));
+  await movedCopy;
+  assert.ok(document.activeElement === codeView, "focus stays on Code");
+  assert.equal(fallback.hidden, false);
+  assert.equal(control("project-permalink-status").textContent, "Copy the permalink from the URL field.");
+  fallback.focus();
+  clipboard.writeText = writeText;
+  await copyPermalink.listeners.click();
+  assert.equal(copied.pop(), location.origin + permalink.href);
+  assert.ok(document.activeElement === copyPermalink, "focus returns to Copy permalink");
+  assert.equal(fallback.hidden, true);
   let rejectEarlierCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectEarlierCopy = reject; });
   const earlierCopy = copyPermalink.listeners.click();
