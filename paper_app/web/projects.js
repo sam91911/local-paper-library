@@ -286,7 +286,18 @@ function renderBrowser(result, commit) {
   repositoryLink(revision, "View commits", {path: result.path, commit, view: "commits"});
   if (browserView === "files") {
     revision.append(" · ");
-    repositoryLink(revision, "Permalink", {path: result.path, commit: result.commit, view: "files"});
+    const permalink = {path: result.path, commit: result.commit, view: "files"};
+    repositoryLink(revision, "Permalink", permalink);
+    const url = location.origin + browserUrl(permalink);
+    revision.append(" ");
+    browserButton(revision, "Copy permalink", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        browserStatus.textContent = "Permalink copied.";
+      } catch {
+        browserStatus.textContent = url;
+      }
+    });
   }
   const files = byId("project-files");
   if (result.kind === "directory") {

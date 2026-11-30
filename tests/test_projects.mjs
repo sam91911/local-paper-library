@@ -132,12 +132,22 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     const response = responses[url];
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
+  const clipboard = {writeText: async command => copied.push(command)};
   vm.runInNewContext(cloneSource + "\n" + source, {document: {getElementById: control, createElement: element},
     window: element(), fetch, history, location, URLSearchParams,
-    navigator: {clipboard: {writeText: async command => copied.push(command)}}});
+    navigator: {clipboard}});
   await new Promise(setImmediate);
   const permalink = control("project-latest-commit").children.find(child => child.textContent === "Permalink");
   assert.equal(permalink.href, `/projects?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&commit=${commit}`);
+  const copyPermalink = control("project-latest-commit").children.find(child => child.textContent === "Copy permalink");
+  await copyPermalink.listeners.click();
+  assert.equal(copied.pop(), location.origin + permalink.href);
+  assert.equal(control("project-browser-status").textContent, "Permalink copied.");
+  const writeText = clipboard.writeText;
+  clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
+  await copyPermalink.listeners.click();
+  assert.equal(control("project-browser-status").textContent, location.origin + permalink.href);
+  clipboard.writeText = writeText;
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
   assert.equal(control("project-ssh-clone").hidden, false);
   assert.equal(control("project-ssh-clone-url").value, ssh);
