@@ -228,6 +228,10 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await new Promise(setImmediate);
   assert.equal(tip.hidden, false);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  const commitsLink = control("project-latest-commit").children.findLast(child => child.textContent === "View commits");
+  const commitsUrl = new URL(commitsLink.href, location.origin);
+  assert.equal(commitsUrl.searchParams.get("branch"), "experiment/7");
+  assert.equal(commitsUrl.searchParams.get("commit"), commit);
   await tip.listeners.click();
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(tip.hidden, true);

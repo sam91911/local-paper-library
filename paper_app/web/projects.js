@@ -132,7 +132,8 @@ function browserUrl({path = "", commit, branch, offset = 0, view = browserView} 
   if (view === "branches") {
     if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
   } else {
-    const selectedBranch = branch ?? (branchPicker.value !== current.default_branch ? branchPicker.value : "");
+    const includeSelectedBranch = commit || branchPicker.value !== current.default_branch;
+    const selectedBranch = branch ?? (includeSelectedBranch ? branchPicker.value : "");
     if (selectedBranch) params.set("branch", selectedBranch);
     if (path) params.set("path", path);
     if (commit) params.set("commit", commit);
