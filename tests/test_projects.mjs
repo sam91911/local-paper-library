@@ -115,7 +115,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const location = {pathname: "/projects", search: "?id=2&branch=experiment/7&path=docs%2Freview+notes.txt",
     hash: "", origin: "https://library.example"};
   const history = {pushState(_, __, url) { location.search = new URL(url, location.origin).search; }};
+  let pendingRepositoryResponse;
   const fetch = async url => {
+    const pending = pendingRepositoryResponse;
+    pendingRepositoryResponse = undefined;
+    if (pending) await pending;
     const responses = {"/api/account": {account: {id: 1}}, "/api/experiments": {experiments: []},
       "/api/git-tokens": {tokens: []}, "/api/projects": {projects: [project]},
       "/api/projects?id=2": {project},
@@ -244,6 +248,17 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await control("project-code-view").listeners.click();
   assert.equal(new URLSearchParams(location.search).get("view"), null);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  let finishRepositoryRequest;
+  pendingRepositoryResponse = new Promise(resolve => { finishRepositoryRequest = resolve; });
+  const loadingHistory = control("project-history-view").listeners.click();
+  const loadingCode = control("project-code-view").listeners.click();
+  finishRepositoryRequest();
+  await Promise.all([loadingHistory, loadingCode]);
+  const codeUrl = new URLSearchParams(location.search);
+  assert.equal(codeUrl.get("view"), null);
+  assert.equal(codeUrl.get("path"), path);
+  assert.equal(codeUrl.get("commit"), commit);
+  assert.equal(tip.hidden, false);
   await tip.listeners.click();
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(tip.hidden, true);

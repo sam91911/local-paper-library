@@ -369,8 +369,11 @@ function renderBrowser(result, commit) {
 branchPicker.addEventListener("change", () => navigateBrowser());
 byId("project-tip").addEventListener("click", () => navigateBrowser({view: "files"}));
 function selectBrowserView(view) {
-  const {path, pinnedCommit} = browserResult || {};
-  if (current) return navigateBrowser({path, commit: pinnedCommit, view});
+  if (!current) return;
+  const params = new URLSearchParams(location.search);
+  const path = browserResult?.path ?? params.get("path") ?? "";
+  const commit = browserResult ? browserResult.pinnedCommit : params.get("commit");
+  return navigateBrowser({path, commit, view});
 }
 byId("project-code-view").addEventListener("click", () => selectBrowserView("files"));
 byId("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
