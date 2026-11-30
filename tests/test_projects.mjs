@@ -12,6 +12,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   let project = {id: 2, title: "Old title", description: "", revision: 1,
     access: "owner", branches: {}, experiments: []};
   let listUnavailable = false;
+  let pendingSave;
 
   function element() {
     return {
@@ -47,6 +48,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
         }
         revisions.push(data.revision);
         if (data.revision !== project.revision) throw Object.assign(new Error("Conflict"), {status: 409});
+        await pendingSave;
         project = {...project, description: data.description, revision: project.revision + 1};
         return {project};
       default: throw new Error("Repository unavailable");
@@ -96,6 +98,21 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(control("project-description").textContent, "My draft");
   assert.equal(settings.open, true);
   assert.match(status.textContent, /^Project saved\. Refresh/);
+
+  let finishSave;
+  pendingSave = new Promise(resolve => { finishSave = resolve; });
+  edit.elements.description.value = "Second save";
+  submit();
+  edit.elements.description.value = "Typed while saving";
+  finishSave();
+  await settle();
+  assert.equal(control("project-description").textContent, "Second save");
+  assert.equal(edit.elements.description.value, "Typed while saving");
+  assert.equal(settings.open, true);
+  submit();
+  await settle();
+  assert.deepEqual(revisions, [1, 2, 3, 4]);
+  assert.equal(control("project-description").textContent, "Typed while saving");
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {

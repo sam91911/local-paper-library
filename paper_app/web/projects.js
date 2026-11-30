@@ -49,7 +49,7 @@ function options(field, records, placeholder) {
   for (const {id, title} of records) add(field, "option", title).value = id;
 }
 
-function showProject(project, {keepSettingsOpen = false} = {}) {
+function showProject(project, {submittedSettings} = {}) {
   current = project;
   saveProject.disabled = false;
   ++browserRequest;
@@ -58,7 +58,7 @@ function showProject(project, {keepSettingsOpen = false} = {}) {
   byId("project-repository-controls").hidden = !project;
   const settings = byId("project-settings-menu");
   settings.hidden = !project;
-  if (!keepSettingsOpen) settings.open = false;
+  if (!submittedSettings) settings.open = false;
   byId("project-empty").hidden = Boolean(project);
   picker.value = project?.id || "";
   if (!project) return;
@@ -75,8 +75,10 @@ function showProject(project, {keepSettingsOpen = false} = {}) {
   tokenForm.elements.kind.value = "projects";
   tokenForm.elements.resource_id.value = project.id;
   edit.hidden = project.access === "read";
-  edit.elements.title.value = project.title;
-  edit.elements.description.value = project.description;
+  for (const field of ["title", "description"]) {
+    const input = edit.elements[field];
+    if (!submittedSettings || input.value === submittedSettings[field]) input.value = project[field];
+  }
   const owned = experiments.filter(experiment => experiment.owner_id === account.id &&
     !project.experiments.some(item => item.id === experiment.id));
   options(link.elements.experiment, owned, "Choose an experiment");
@@ -455,17 +457,18 @@ submit("new-project", async form => {
 });
 submit("project-edit", async form => {
   if (saveProject.disabled) return;
+  const submittedSettings = {title: form.elements.title.value, description: form.elements.description.value};
   let project;
   try {
     ({project} = await api("projects", {action: "edit", id: current.id, revision: current.revision,
-      title: form.elements.title.value, description: form.elements.description.value}));
+      ...submittedSettings}));
   } catch (error) {
     if (error.status !== 409) throw error;
     saveProject.disabled = true;
     status.textContent = "This project changed. Copy any edits you want to keep, then refresh the project.";
     return;
   }
-  showProject(project, {keepSettingsOpen: true});
+  showProject(project, {submittedSettings});
   status.textContent = "Project saved.";
   await loadProjectOptions(project.id).catch(() => {
     status.textContent = "Project saved. Refresh to update the project list.";
