@@ -10,6 +10,7 @@ const tokenForm = byId("git-token-form");
 const branchPicker = byId("project-browser-branch");
 const branchBase = byId("project-branch-base");
 const browserStatus = byId("project-browser-status");
+const permalinkStatus = byId("project-permalink-status");
 const previousCommits = byId("project-history-previous");
 const nextCommits = byId("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
@@ -159,6 +160,7 @@ function repositoryLink(parent, text, options) {
 }
 
 async function loadBrowser({path = "", commit, offset = 0} = {}) {
+  permalinkStatus.textContent = "";
   if (!current) return;
   if (browserView === "branches") return loadBranches();
   const request = ++browserRequest;
@@ -299,7 +301,7 @@ function renderBrowser(result, commit) {
         await navigator.clipboard.writeText(url);
         if (request !== browserRequest || attempt !== latestAttempt) return;
         if (fallback) fallback.hidden = true;
-        browserStatus.textContent = "Permalink copied.";
+        permalinkStatus.textContent = "Permalink copied.";
       } catch {
         if (request !== browserRequest || attempt !== latestAttempt) return;
         if (!fallback) {
@@ -310,7 +312,7 @@ function renderBrowser(result, commit) {
           fallback.setAttribute("aria-label", "Permalink URL");
         }
         fallback.hidden = false;
-        browserStatus.textContent = "Copy the selected permalink.";
+        permalinkStatus.textContent = "Copy the selected permalink.";
         fallback.focus();
         fallback.select();
       }

@@ -144,7 +144,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const copyPermalink = control("project-latest-commit").children.find(child => child.textContent === "Copy permalink");
   await copyPermalink.listeners.click();
   assert.equal(copied.pop(), location.origin + permalink.href);
-  assert.equal(control("project-browser-status").textContent, "Permalink copied.");
+  assert.equal(control("project-permalink-status").textContent, "Permalink copied.");
+  assert.equal(control("project-browser-status").textContent, `Viewing experiment/7 at ${commit.slice(0, 12)}`);
   const writeText = clipboard.writeText;
   clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
   await copyPermalink.listeners.click();
@@ -153,6 +154,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(fallback.hidden, false);
   assert.equal(fallback.focused, true);
   assert.equal(fallback.selected, true);
+  assert.equal(control("project-permalink-status").textContent, "Copy the selected permalink.");
   await copyPermalink.listeners.click();
   assert.equal(control("project-latest-commit").children.filter(child => child.readOnly).length, 1);
   let rejectEarlierCopy;
@@ -166,7 +168,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await earlierCopy;
   assert.equal(fallback.hidden, true);
   assert.equal(fallback.focused, false);
-  assert.equal(control("project-browser-status").textContent, "Permalink copied.");
+  assert.equal(control("project-permalink-status").textContent, "Permalink copied.");
+  assert.equal(control("project-browser-status").textContent, `Viewing experiment/7 at ${commit.slice(0, 12)}`);
 
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
   assert.equal(control("project-ssh-clone").hidden, false);
@@ -188,6 +191,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await pendingCopy;
   assert.equal(fallback.focused, false);
   assert.equal(control("project-browser-status").textContent, "");
+  assert.equal(control("project-permalink-status").textContent, "");
   clipboard.writeText = writeText;
   assert.equal(location.search, "?id=2&view=branches");
   assert.equal(control("project-file-view").hidden, true);
