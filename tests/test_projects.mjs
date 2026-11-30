@@ -52,18 +52,31 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
       default: throw new Error("Repository unavailable");
     }
   };
+  const window = element();
   vm.runInNewContext(source, {document: {getElementById: control, createElement: element},
-    window: element(), api, location, URLSearchParams});
+    window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
   const submit = () => edit.listeners.submit({preventDefault() {}, currentTarget: edit});
   const status = control("project-status");
   await settle();
   project = {...project, title: "Updated elsewhere", revision: 2};
   edit.elements.description.value = "My draft";
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.description.value, "My draft");
+  assert.equal(control("project-history-panel").hidden, false);
   submit();
   await settle();
   assert.equal(edit.elements.description.value, "My draft");
   assert.equal(save.disabled, true);
+  assert.match(status.textContent, /project changed/);
+  location.search = "?id=2";
+  window.listeners.popstate();
+  await settle();
+  assert.equal(edit.elements.description.value, "My draft");
+  assert.equal(save.disabled, true);
+  assert.equal(control("project-history-panel").hidden, true);
   assert.match(status.textContent, /project changed/);
   submit();
   await settle();

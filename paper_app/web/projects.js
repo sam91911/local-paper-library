@@ -91,6 +91,10 @@ function showProject(project) {
   options(branchPicker, branchOptions);
   options(branchBase, branchOptions);
   branchPicker.disabled = branchBase.disabled = !project.default_branch;
+  restoreRepositoryLocation(project);
+}
+
+function restoreRepositoryLocation(project) {
   branchPicker.value = branchBase.value = project.default_branch || "";
   const params = new URLSearchParams(location.search);
   const matchesProject = params.get("id") === String(project.id);
@@ -493,7 +497,7 @@ submit("git-token-form", async form => {
 });
 window.addEventListener("popstate", () => {
   const id = new URLSearchParams(location.search).get("id");
-  if (current && String(current.id) === id && !saveProject.disabled) showProject(current);
+  if (current && String(current.id) === id) restoreRepositoryLocation(current);
   else run(() => selectProject(id));
 });
 picker.addEventListener("change", () => run(async () => {
