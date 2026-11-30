@@ -309,7 +309,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(codeUrl.get("path"), path);
   assert.equal(codeUrl.get("commit"), commit);
   assert.equal(tip.hidden, false);
-  await tip.listeners.click();
+  const tipCodeControl = control("project-code-view");
+  tipCodeControl.focused = false;
+  const tipNavigation = tip.listeners.click();
+  assert.equal(tipCodeControl.focused, true);
+  await tipNavigation;
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(tip.hidden, true);
