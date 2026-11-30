@@ -94,6 +94,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       querySelector() { return element(); },
       addEventListener(type, listener) { this.listeners[type] = listener; },
       children: [],
+      focus() { this.focused = true; },
+      select() { this.selected = true; },
       style: {},
       replaceChildren() { this.children = []; },
       append(child) { this.children.push(child); },
@@ -146,7 +148,13 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const writeText = clipboard.writeText;
   clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
   await copyPermalink.listeners.click();
-  assert.equal(control("project-browser-status").textContent, location.origin + permalink.href);
+  const fallback = control("project-latest-commit").children.find(child => child.readOnly);
+  assert.equal(fallback.value, location.origin + permalink.href);
+  assert.equal(fallback.hidden, false);
+  assert.equal(fallback.focused, true);
+  assert.equal(fallback.selected, true);
+  await copyPermalink.listeners.click();
+  assert.equal(control("project-latest-commit").children.filter(child => child.readOnly).length, 1);
   clipboard.writeText = writeText;
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
   assert.equal(control("project-ssh-clone").hidden, false);
@@ -158,8 +166,17 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     `git clone --branch experiment/7 "${ssh}"`,
   ]);
 
+  let rejectCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
+  const pendingCopy = copyPermalink.listeners.click();
   control("project-branches-view").listeners.click();
   await new Promise(setImmediate);
+  fallback.focused = false;
+  rejectCopy(new Error("Clipboard unavailable after navigation"));
+  await pendingCopy;
+  assert.equal(fallback.focused, false);
+  assert.equal(control("project-browser-status").textContent, "");
+  clipboard.writeText = writeText;
   assert.equal(location.search, "?id=2&view=branches");
   assert.equal(control("project-file-view").hidden, true);
   assert.equal(control("project-branch-table").hidden, false);

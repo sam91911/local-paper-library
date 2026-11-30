@@ -290,12 +290,27 @@ function renderBrowser(result, commit) {
     repositoryLink(revision, "Permalink", permalink);
     const url = location.origin + browserUrl(permalink);
     revision.append(" ");
+    const request = browserRequest;
+    let fallback;
     browserButton(revision, "Copy permalink", async () => {
       try {
         await navigator.clipboard.writeText(url);
+        if (request !== browserRequest) return;
+        if (fallback) fallback.hidden = true;
         browserStatus.textContent = "Permalink copied.";
       } catch {
-        browserStatus.textContent = url;
+        if (request !== browserRequest) return;
+        if (!fallback) {
+          fallback = add(revision, "input");
+          fallback.type = "text";
+          fallback.readOnly = true;
+          fallback.value = url;
+          fallback.setAttribute("aria-label", "Permalink URL");
+        }
+        fallback.hidden = false;
+        browserStatus.textContent = "Copy the selected permalink.";
+        fallback.focus();
+        fallback.select();
       }
     });
   }
