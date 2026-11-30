@@ -114,8 +114,12 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const commit = "d".repeat(40);
   const location = {pathname: "/projects", search: "?id=2&branch=experiment/7&path=docs%2Freview+notes.txt",
     hash: "", origin: "https://library.example"};
-  const history = {pushState(_, __, url) { location.search = new URL(url, location.origin).search; }};
+  const history = {
+    pushState(_, __, url) { location.search = new URL(url, location.origin).search; },
+    replaceState(_, __, url) { location.search = new URL(url, location.origin).search; },
+  };
   let pendingRepositoryResponse;
+  let pathRemovedAtTip = false;
   const fetch = async url => {
     const pending = pendingRepositoryResponse;
     pendingRepositoryResponse = undefined;
@@ -139,6 +143,12 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     const pinnedPage = url === pinnedFile.replace("offset=0", "offset=30") + `&commit=${commit}`;
     const response = pinnedPage ? {...responses[pinnedFile], previous_offset: 0, next_offset: null}
       : url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
+    if (url === pinnedFile && pathRemovedAtTip) {
+      return {ok: false, status: 404, json: async () => ({error: "Path unavailable"})};
+    }
+    if (url === pinnedFile.replace("docs%2Freview+notes.txt", "")) {
+      return {ok: true, json: async () => ({...responses[pinnedFile], kind: "directory", path: "", entries: []})};
+    }
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
@@ -261,5 +271,14 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(tip.hidden, false);
   await tip.listeners.click();
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
+  assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(tip.hidden, true);
+
+  defaultPermalink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  pathRemovedAtTip = true;
+  await tip.listeners.click();
+  assert.equal(new URLSearchParams(location.search).has("commit"), false);
+  assert.equal(new URLSearchParams(location.search).has("path"), false);
+  assert.equal(control("project-file-table").hidden, false);
 });

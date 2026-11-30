@@ -161,7 +161,7 @@ function repositoryLink(parent, text, options) {
   return anchor;
 }
 
-async function loadBrowser({path = "", commit, offset = 0} = {}) {
+async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = false} = {}) {
   permalinkStatus.textContent = "";
   if (!current) return;
   if (browserView === "branches") return loadBranches();
@@ -182,7 +182,12 @@ async function loadBrowser({path = "", commit, offset = 0} = {}) {
     browserResult = {...result, pinnedCommit: commit ? result.commit : undefined};
     renderBrowser(browserResult, browserResult.pinnedCommit);
   } catch (error) {
-    if (request === browserRequest) browserStatus.textContent = error.message;
+    if (request !== browserRequest) return;
+    if (fallbackToRoot && path && error.status === 404) {
+      history.replaceState(null, "", browserUrl());
+      return loadBrowser();
+    }
+    browserStatus.textContent = error.message;
   }
 }
 
@@ -367,7 +372,8 @@ function renderBrowser(result, commit) {
 }
 
 branchPicker.addEventListener("change", () => navigateBrowser());
-byId("project-tip").addEventListener("click", () => navigateBrowser({view: "files"}));
+byId("project-tip").addEventListener("click", () =>
+  navigateBrowser({path: browserResult?.path, view: "files", fallbackToRoot: true}));
 function selectBrowserView(view) {
   if (!current) return;
   const params = new URLSearchParams(location.search);
