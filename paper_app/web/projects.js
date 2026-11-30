@@ -11,6 +11,7 @@ const tokenForm = byId("git-token-form");
 const branchPicker = byId("project-browser-branch");
 const branchBase = byId("project-branch-base");
 const browserStatus = byId("project-browser-status");
+const cloneStatus = byId("project-clone-status");
 const permalinkStatus = byId("project-permalink-status");
 const previousCommits = byId("project-history-previous");
 const nextCommits = byId("project-history-next");
@@ -175,6 +176,7 @@ function repositoryLink(parent, text, options, focusTarget) {
 
 async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = false} = {}) {
   permalinkStatus.textContent = "";
+  cloneStatus.textContent = "";
   if (!current) return;
   if (browserView === "branches") return loadBranches();
   const request = ++browserRequest;
@@ -281,7 +283,7 @@ function renderBranch(rows, branch, base, maxCount) {
     anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
   }
   const request = browserRequest;
-  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, status, name, undefined,
+  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, cloneStatus, name, undefined,
     () => request === browserRequest))
     .setAttribute("aria-label", `Copy clone command for ${name}`);
 }
@@ -571,7 +573,7 @@ function copyProjectClone(sshUrl) {
   const selectedBranch = branchPicker.value;
   const branch = selectedBranch === project.default_branch ? "" : selectedBranch;
   const request = browserRequest;
-  return copyCloneCommand("projects", project.id, status, branch, sshUrl,
+  return copyCloneCommand("projects", project.id, cloneStatus, branch, sshUrl,
     () => request === browserRequest);
 }
 

@@ -342,7 +342,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     `git clone --branch experiment/7 "${ssh}"`,
   ]);
 
-  const cloneStatus = control("project-status");
+  const cloneStatus = control("project-clone-status");
   let rejectHttpsCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectHttpsCopy = reject; });
   const httpsCopy = control("project-copy-clone").listeners.click();
@@ -365,12 +365,15 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(cloneStatus.textContent, httpsCommand);
 
   let rejectOtherBranchCopy;
-  cloneStatus.textContent = "";
+  const projectStatus = control("project-status");
+  projectStatus.textContent = "Project saved.";
   clipboard.writeText = () => new Promise((_, reject) => { rejectOtherBranchCopy = reject; });
   const otherBranchCopy = control("project-copy-clone").listeners.click();
   const selectedBranch = control("project-browser-branch");
   selectedBranch.value = "main";
   await selectedBranch.listeners.change();
+  assert.equal(cloneStatus.textContent, "");
+  assert.equal(projectStatus.textContent, "Project saved.");
   rejectOtherBranchCopy(new Error("Clipboard request failed after changing branches"));
   await otherBranchCopy;
   assert.equal(cloneStatus.textContent, "");
@@ -425,7 +428,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
   });
   assert.equal(new URLSearchParams(location.search).get("view"), "branches");
-  cloneStatus.textContent = "";
+  await mainActions[2].listeners.click();
+  assert.match(cloneStatus.textContent, /^Clone command copied/);
   let rejectRowCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectRowCopy = reject; });
   const pendingRowCopy = mainActions[2].listeners.click();
