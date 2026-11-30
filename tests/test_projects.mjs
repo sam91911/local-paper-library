@@ -207,9 +207,17 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
   assert.equal(control("project-branch-panel").hidden, true);
 
-  project = {...project, git_ssh_url: undefined};
+  project = {...project, default_branch: "experiment/7", git_ssh_url: undefined};
+  location.search = "?id=2&path=docs%2Freview+notes.txt";
+  control("project-latest-commit").replaceChildren();
   await control("project-refresh").listeners.click();
+  await new Promise(setImmediate);
   assert.equal(control("project-ssh-clone").hidden, true);
   assert.equal(control("project-ssh-unavailable").hidden, false);
   assert.equal(control("project-ssh-clone-url").value, "");
+  const defaultPermalink = control("project-latest-commit").children.find(child => child.textContent === "Permalink");
+  assert.equal(defaultPermalink.href, permalink.href);
+  const copyDefaultPermalink = control("project-latest-commit").children.find(child => child.textContent === "Copy permalink");
+  await copyDefaultPermalink.listeners.click();
+  assert.equal(copied.pop(), location.origin + permalink.href);
 });

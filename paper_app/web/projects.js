@@ -127,12 +127,13 @@ function setBrowserView(view) {
   byId("project-browser-branch-label").hidden = view === "branches";
 }
 
-function browserUrl({path = "", commit, offset = 0, view = browserView} = {}) {
+function browserUrl({path = "", commit, branch, offset = 0, view = browserView} = {}) {
   const params = new URLSearchParams({id: current.id});
   if (view === "branches") {
     if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
   } else {
-    if (branchPicker.value && branchPicker.value !== current.default_branch) params.set("branch", branchPicker.value);
+    const selectedBranch = branch ?? (branchPicker.value !== current.default_branch ? branchPicker.value : "");
+    if (selectedBranch) params.set("branch", selectedBranch);
     if (path) params.set("path", path);
     if (commit) params.set("commit", commit);
     if (offset) params.set("offset", offset);
@@ -288,7 +289,7 @@ function renderBrowser(result, commit) {
   repositoryLink(revision, "View commits", {path: result.path, commit, view: "commits"});
   if (browserView === "files") {
     revision.append(" · ");
-    const permalink = {path: result.path, commit: result.commit, view: "files"};
+    const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
     repositoryLink(revision, "Permalink", permalink);
     const url = location.origin + browserUrl(permalink);
     revision.append(" ");
