@@ -570,8 +570,9 @@ function copyProjectClone(sshUrl) {
   const project = current;
   const selectedBranch = branchPicker.value;
   const branch = selectedBranch === project.default_branch ? "" : selectedBranch;
+  const request = browserRequest;
   return copyCloneCommand("projects", project.id, status, branch, sshUrl,
-    () => current?.id === project.id && branchPicker.value === selectedBranch);
+    () => request === browserRequest);
 }
 
 byId("project-copy-clone").addEventListener("click", () => copyProjectClone());
