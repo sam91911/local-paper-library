@@ -292,14 +292,16 @@ function renderBrowser(result, commit) {
     revision.append(" ");
     const request = browserRequest;
     let fallback;
+    let latestAttempt = 0;
     browserButton(revision, "Copy permalink", async () => {
+      const attempt = ++latestAttempt;
       try {
         await navigator.clipboard.writeText(url);
-        if (request !== browserRequest) return;
+        if (request !== browserRequest || attempt !== latestAttempt) return;
         if (fallback) fallback.hidden = true;
         browserStatus.textContent = "Permalink copied.";
       } catch {
-        if (request !== browserRequest) return;
+        if (request !== browserRequest || attempt !== latestAttempt) return;
         if (!fallback) {
           fallback = add(revision, "input");
           fallback.type = "text";

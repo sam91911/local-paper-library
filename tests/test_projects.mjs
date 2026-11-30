@@ -155,7 +155,19 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(fallback.selected, true);
   await copyPermalink.listeners.click();
   assert.equal(control("project-latest-commit").children.filter(child => child.readOnly).length, 1);
+  let rejectEarlierCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectEarlierCopy = reject; });
+  const earlierCopy = copyPermalink.listeners.click();
   clipboard.writeText = writeText;
+  await copyPermalink.listeners.click();
+  assert.equal(copied.pop(), location.origin + permalink.href);
+  fallback.focused = false;
+  rejectEarlierCopy(new Error("Earlier clipboard write failed"));
+  await earlierCopy;
+  assert.equal(fallback.hidden, true);
+  assert.equal(fallback.focused, false);
+  assert.equal(control("project-browser-status").textContent, "Permalink copied.");
+
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
   assert.equal(control("project-ssh-clone").hidden, false);
   assert.equal(control("project-ssh-clone-url").value, ssh);
