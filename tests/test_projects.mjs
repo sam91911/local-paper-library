@@ -129,7 +129,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       "/api/projects?id=2": {project},
       "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0": {
         kind: "file", branch: "experiment/7", path, commit, head: commit, preview: "text", text: "Review evidence",
-        history: [], previous_offset: null, next_offset: 30,
+        history: [{id: commit, subject: "Review evidence", author: "Codex", date: "2026-11-30"}],
+        previous_offset: null, next_offset: 30,
       },
       "/api/project-branches?id=2&base=main": {base: "main", branches: [
         {name: "main", tip: "abc", behind: 0, ahead: 0, common_ancestors: ["abc"]},
@@ -311,4 +312,19 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).has("path"), false);
   assert.equal(control("project-file-table").hidden, false);
+  await defaultPermalink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  await control("project-history-view").listeners.click();
+  const commitLink = control("project-history").children[0].children[0];
+  const codeControl = control("project-code-view");
+  codeControl.focused = false;
+  commitLink.listeners.click({
+    ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(new URLSearchParams(location.search).get("view"), "commits");
+  assert.equal(codeControl.focused, false);
+  commitLink.listeners.click({preventDefault() {}});
+  assert.equal(new URLSearchParams(location.search).get("view"), null);
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  assert.equal(codeControl.focused, true);
 });

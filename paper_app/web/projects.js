@@ -364,7 +364,8 @@ function renderBrowser(result, commit) {
   if (!result.history.length) add(history, "li", "No commits on this page.");
   for (const entry of result.history) {
     const row = add(history, "li");
-    repositoryLink(row, entry.subject || "(no commit message)", {commit: entry.id, view: "files"});
+    repositoryLink(row, entry.subject || "(no commit message)",
+      {commit: entry.id, view: "files"}, byId("project-code-view"));
     const date = new Date(entry.date);
     const byline = add(row, "p", `${entry.id.slice(0, 12)} · ${entry.author} · ${formatTimestamp(date)}`, "record-byline");
     byline.title = entry.id;
