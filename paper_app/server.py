@@ -337,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
             self.read_unseen(url)
         elif route == "/api/agent-goals":
             self.read_agent_goals(url)
-        elif route == "/api/project-browser":
+        elif route in ("/api/project-browser", "/api/project-branches"):
             try:
                 params = parse_qs(url.query, keep_blank_values=True)
                 project_id = skills.query_id(params.get("id", [""])[0])
@@ -346,10 +346,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Choose a valid history offset.")
                 with library.connect(self.server.database) as db:
                     storage.begin(db)
-                    result = project_browser.read(
-                        db, self.require_account(db), project_id, branch=params.get("branch", [""])[0],
-                        path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
-                    )
+                    account = self.require_account(db)
+                    if route == "/api/project-branches":
+                        result = project_browser.compare_branches(db, account, project_id,
+                                                                 base=params.get("base", [""])[0])
+                    else:
+                        result = project_browser.read(
+                            db, account, project_id, branch=params.get("branch", [""])[0],
+                            path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
+                        )
                 self.send_json(200, result)
             except accounts.SignInRequired:
                 self.send_json(401, {"error": "Sign in to browse a project."})

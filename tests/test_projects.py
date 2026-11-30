@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import shutil
 import subprocess
@@ -181,6 +182,44 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&branch=baseline&commit={head}", expected=404)
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
+
+    def test_branch_comparison_uses_commit_ancestry_and_project_access(self):
+        project_id = self.project["id"]
+        route = f"/api/project-branches?id={project_id}"
+        self.api(route, user="reader", expected=404)
+        self.share("reader", "read")
+        self.assertEqual(self.api(route, user="reader"), {"base": None, "branches": []})
+        owner = {"id": 1, "role": "user"}
+        initial = push_initial_project_commit(self.database, project_id, owner)
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            git_repos.prepare(repo, db, owner, "projects", project_id, projects.scope(db, owner, project_id), False)
+
+            def commit(name, parent):
+                ref = f"refs/heads/{name}"
+                repo.import_history(ref, [("Agent", "2026-01-01 00:00:00", name, {f"{name}.txt": b"Data"})], parent)
+                return repo.head(ref)
+
+            main = commit("main", initial)
+            refs = {"main": main, "alias": main, "baseline": initial,
+                    "topic/next": commit("topic/next", main), "split": commit("split", initial),
+                    "separate": commit("separate", None)}
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps(refs), git_push.pack_refs(repo, *sorted(set(refs.values()))), project_id))
+
+        result = self.api(route, user="reader")
+        self.assertEqual(result["base"], "main")
+        self.assertEqual(result["branches"][0]["name"], "main")
+        branches = {row["name"]: (row["ahead"], row["behind"], row["common_ancestors"]) for row in result["branches"]}
+        self.assertEqual(branches, {
+            "main": (0, 0, [main]), "alias": (0, 0, [main]), "baseline": (0, 1, [initial]),
+            "topic/next": (1, 0, [main]), "split": (1, 1, [initial]), "separate": (1, 2, []),
+        })
+        alternative = self.api(f"{route}&base=topic%2Fnext", user="reader")
+        self.assertEqual(alternative["base"], "topic/next")
+        main_row = next(row for row in alternative["branches"] if row["name"] == "main")
+        self.assertEqual((main_row["ahead"], main_row["behind"]), (0, 1))
+        self.api(f"{route}&base={main}", expected=404)
 
     def test_only_owner_can_delete_project_and_related_records_survive(self):
         project_id = self.project["id"]

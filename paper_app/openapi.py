@@ -299,6 +299,12 @@ PATHS = {
         params=(param("id", ID, required=True), param("branch", STRING), param("path", STRING),
                 param("commit", STRING), param("offset", COUNT)), security=RESEARCH_AUTH,
         description="Text preview is limited to UTF-8 files up to 128 KiB. Historical commits must be reachable from the selected branch.")},
+    "/api/project-branches": {"get": operation("Compare project branches against a base branch",
+        obj({"base": nullable(STRING), "branches": array(obj(
+            {"name": STRING, "tip": STRING, "ahead": COUNT, "behind": COUNT, "common_ancestors": array(STRING)},
+            ("name", "tip", "ahead", "behind", "common_ancestors")))}, ("base", "branches")),
+        params=(param("id", ID, required=True), param("base", STRING)), security=RESEARCH_AUTH,
+        description="Defaults to the default branch. Ahead and behind count commits reachable only from each side.")},
     "/api/projects": {
         "get": operation("List accessible projects or inspect a project", {"oneOf": [
             obj({"projects": array(PROJECT_SUMMARY)}, ("projects",)), PROJECT_DETAIL,

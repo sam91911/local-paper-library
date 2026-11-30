@@ -93,8 +93,10 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       setAttribute() {},
       querySelector() { return element(); },
       addEventListener(type, listener) { this.listeners[type] = listener; },
-      replaceChildren() {},
-      append() {},
+      children: [],
+      style: {},
+      replaceChildren() { this.children = []; },
+      append(child) { this.children.push(child); },
     };
   }
   function control(id) {
@@ -106,16 +108,25 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const ssh = "ssh://paper-library@ssh.example:2222/git/projects/2.git";
   let project = {id: 2, title: "Research", access: "read", git_path: "/git/projects/2.git",
     git_ssh_url: ssh, default_branch: "main", branches: {main: "abc", "experiment/7": "def"}, experiments: []};
-  const location = {search: "?id=2&branch=experiment/7", hash: "", origin: "https://library.example"};
+  const location = {pathname: "/projects", search: "?id=2&branch=experiment/7", hash: "", origin: "https://library.example"};
+  const history = {pushState(_, __, url) { location.search = new URL(url, location.origin).search; }};
   const fetch = async url => {
     const responses = {"/api/account": {account: {id: 1}}, "/api/experiments": {experiments: []},
       "/api/git-tokens": {tokens: []}, "/api/projects": {projects: [project]},
-      "/api/projects?id=2": {project}};
+      "/api/projects?id=2": {project},
+      "/api/project-branches?id=2&base=main": {base: "main", branches: [
+        {name: "main", tip: "abc", behind: 0, ahead: 0, common_ancestors: ["abc"]},
+        {name: "experiment/7", tip: "def", behind: 0, ahead: 1, common_ancestors: ["abc"]},
+      ]},
+      "/api/project-branches?id=2&base=experiment%2F7": {base: "experiment/7", branches: [
+        {name: "experiment/7", tip: "def", behind: 0, ahead: 0, common_ancestors: ["def"]},
+        {name: "main", tip: "abc", behind: 1, ahead: 0, common_ancestors: ["abc"]},
+      ]}};
     const response = responses[url];
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   vm.runInNewContext(cloneSource + "\n" + source, {document: {getElementById: control, createElement: element},
-    window: element(), fetch, location, URLSearchParams,
+    window: element(), fetch, history, location, URLSearchParams,
     navigator: {clipboard: {writeText: async command => copied.push(command)}}});
   await new Promise(setImmediate);
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
@@ -127,6 +138,22 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     'git clone --branch experiment/7 "https://library.example/git/projects/2.git"',
     `git clone --branch experiment/7 "${ssh}"`,
   ]);
+
+  control("project-branches-view").listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(location.search, "?id=2&view=branches");
+  assert.equal(control("project-file-view").hidden, true);
+  assert.equal(control("project-branch-table").hidden, false);
+  const rows = control("project-branches");
+  assert.equal(rows.children[1].children[2].children[0].textContent, "Contains main");
+
+  control("project-branch-base").value = "experiment/7";
+  await control("project-branch-base").listeners.change();
+  assert.equal(location.search, "?id=2&base=experiment%2F7&view=branches");
+  assert.equal(rows.children[1].children[2].children[0].textContent, "Included in experiment/7");
+  rows.children[0].children[3].children[0].children[1].listeners.click();
+  assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
+  assert.equal(control("project-branch-panel").hidden, true);
 
   project = {...project, git_ssh_url: undefined};
   await control("project-refresh").listeners.click();

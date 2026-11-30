@@ -8,6 +8,7 @@ const saveProject = edit.querySelector("button");
 const link = byId("project-link");
 const tokenForm = byId("git-token-form");
 const branchPicker = byId("project-browser-branch");
+const branchBase = byId("project-branch-base");
 const browserStatus = byId("project-browser-status");
 const previousCommits = byId("project-history-previous");
 const nextCommits = byId("project-history-next");
@@ -51,6 +52,7 @@ function showProject(project) {
   current = project;
   saveProject.disabled = false;
   ++browserRequest;
+  browserResult = undefined;
   byId("project-detail").hidden = !project;
   byId("project-repository-controls").hidden = !project;
   const settings = byId("project-settings-menu");
@@ -78,34 +80,27 @@ function showProject(project) {
     !project.experiments.some(item => item.id === experiment.id));
   options(link.elements.experiment, owned, "Choose an experiment");
   link.hidden = edit.hidden || !owned.length || !project.default_branch;
-  const branches = byId("project-branches");
-  branches.replaceChildren();
-  for (const [branch, commit] of Object.entries(project.branches)) {
-    const row = add(branches, "li", `${branch} · ${commit.slice(0, 12)}`);
-    const experiment = project.experiments.find(item => item.branch === branch);
-    if (experiment) add(row, "a", ` · ${experiment.title}`).href = `/experiments?id=${experiment.id}`;
-    browserButton(row, "Browse branch", () => {
-      branchPicker.value = branch;
-      navigateBrowser();
-    });
-    const button = add(row, "button", "Copy branch clone");
-    button.className = "secondary";
-    button.addEventListener("click", () => copyCloneCommand("projects", project.id, status, branch));
-  }
   byId("project-collaborators").hidden = !project.members;
   const members = byId("project-members");
   members.replaceChildren();
   for (const member of project.members || []) add(members, "li", `${member.username} · ${member.access}`);
-  options(branchPicker, Object.keys(project.branches).map(branch => ({id: branch, title: branch})));
-  branchPicker.disabled = !project.default_branch;
-  branchPicker.value = project.default_branch || "";
+  const branches = Object.keys(project.branches).sort((left, right) =>
+    Number(right === project.default_branch) - Number(left === project.default_branch) || left.localeCompare(right));
+  const branchOptions = branches.map(branch => ({id: branch, title: branch}));
+  options(branchPicker, branchOptions);
+  options(branchBase, branchOptions);
+  branchPicker.disabled = branchBase.disabled = !project.default_branch;
+  branchPicker.value = branchBase.value = project.default_branch || "";
   const params = new URLSearchParams(location.search);
   const matchesProject = params.get("id") === String(project.id);
   if (matchesProject) {
     const branch = params.get("branch");
+    const base = params.get("base");
     if (Object.hasOwn(project.branches, branch)) branchPicker.value = branch;
+    if (Object.hasOwn(project.branches, base)) branchBase.value = base;
   }
-  setBrowserView(matchesProject && params.get("view") === "commits" ? "commits" : "files");
+  const view = matchesProject && params.get("view");
+  setBrowserView(["commits", "branches"].includes(view) ? view : "files");
   loadBrowser(matchesProject ? {
     path: params.get("path") || "", commit: params.get("commit") || undefined,
     offset: Number(params.get("offset")) || 0,
@@ -123,17 +118,24 @@ function setBrowserView(view) {
   browserView = view;
   const files = view === "files";
   byId("project-code-view").setAttribute("aria-pressed", String(files));
-  byId("project-history-view").setAttribute("aria-pressed", String(!files));
+  byId("project-history-view").setAttribute("aria-pressed", String(view === "commits"));
+  byId("project-branches-view").setAttribute("aria-pressed", String(view === "branches"));
   byId("project-file-view").hidden = !files;
-  byId("project-history-panel").hidden = files;
+  byId("project-history-panel").hidden = view !== "commits";
+  byId("project-branch-panel").hidden = view !== "branches";
+  byId("project-browser-branch-label").hidden = view === "branches";
 }
 
 function browserUrl({path = "", commit, offset = 0, view = browserView} = {}) {
   const params = new URLSearchParams({id: current.id});
-  if (branchPicker.value && branchPicker.value !== current.default_branch) params.set("branch", branchPicker.value);
-  if (path) params.set("path", path);
-  if (commit) params.set("commit", commit);
-  if (offset) params.set("offset", offset);
+  if (view === "branches") {
+    if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
+  } else {
+    if (branchPicker.value && branchPicker.value !== current.default_branch) params.set("branch", branchPicker.value);
+    if (path) params.set("path", path);
+    if (commit) params.set("commit", commit);
+    if (offset) params.set("offset", offset);
+  }
   if (view !== "files") params.set("view", view);
   return `/projects?${params}`;
 }
@@ -158,6 +160,7 @@ function repositoryLink(parent, text, options) {
 
 async function loadBrowser({path = "", commit, offset = 0} = {}) {
   if (!current) return;
+  if (browserView === "branches") return loadBranches();
   const request = ++browserRequest;
   const params = new URLSearchParams({id: current.id, branch: branchPicker.value, path, offset});
   if (commit) params.set("commit", commit);
@@ -177,6 +180,86 @@ async function loadBrowser({path = "", commit, offset = 0} = {}) {
   } catch (error) {
     if (request === browserRequest) browserStatus.textContent = error.message;
   }
+}
+
+async function loadBranches() {
+  const request = ++browserRequest;
+  const rows = byId("project-branches");
+  const table = byId("project-branch-table");
+  rows.replaceChildren();
+  table.hidden = true;
+  if (!current.default_branch) {
+    browserStatus.textContent = "No branches yet. Push the first commit to get started.";
+    return;
+  }
+  browserStatus.textContent = "Comparing branches…";
+  try {
+    const params = new URLSearchParams({id: current.id, base: branchBase.value});
+    const {base, branches} = await api(`project-branches?${params}`);
+    if (request !== browserRequest) return;
+    const maxCount = Math.max(1, ...branches.flatMap(branch => [branch.ahead, branch.behind]));
+    for (const branch of branches) renderBranch(rows, branch, base, maxCount);
+    table.hidden = branches.length === 0;
+    browserStatus.textContent = branches.length ? "" : "No branches yet.";
+  } catch (error) {
+    if (request === browserRequest) browserStatus.textContent = error.message;
+  }
+}
+
+function renderBranch(rows, branch, base, maxCount) {
+  const {name, tip, ahead, behind, common_ancestors: ancestors} = branch;
+  const row = add(rows, "tr");
+  const identity = add(row, "th");
+  identity.scope = "row";
+  if (name === base) row.className = "project-branch-base-row";
+  add(identity, "strong", name);
+  if (name === current.default_branch) {
+    add(identity, "span", "Default").className = "project-branch-default";
+  }
+  const tipLabel = add(identity, "code", tip.slice(0, 12));
+  tipLabel.title = tip;
+  const experiment = current.experiments.find(item => item.branch === name);
+  if (experiment) add(identity, "a", experiment.title).href = `/experiments?id=${experiment.id}`;
+
+  const counts = add(row, "td");
+  const comparison = add(counts, "div");
+  comparison.className = "project-branch-counts";
+  for (const [label, count] of [["Behind", behind], ["Ahead", ahead]]) {
+    const side = add(comparison, "div");
+    add(side, "span", `${count} ${label.toLowerCase()}`);
+    const track = add(side, "div");
+    track.className = `project-branch-track project-branch-${label.toLowerCase()}`;
+    track.setAttribute("aria-hidden", "true");
+    add(track, "span").style.width = `${100 * count / maxCount}%`;
+  }
+
+  const relationship = add(row, "td");
+  if (name === base) {
+    add(relationship, "strong", "Comparison base");
+  } else if (!ahead && !behind) {
+    add(relationship, "strong", "Same tip");
+  } else if (!ancestors.length) {
+    add(relationship, "strong", "Unrelated histories");
+  } else {
+    add(relationship, "strong", !ahead ? `Included in ${base}` : !behind ? `Contains ${base}` : "Diverged");
+    const ancestor = add(relationship, "small", ancestors.length === 1 ? "Common ancestor " : "Common ancestors ");
+    for (const hash of ancestors) {
+      const label = add(ancestor, "code", hash.slice(0, 12));
+      label.title = hash;
+    }
+  }
+
+  const actions = add(add(row, "td"), "div");
+  actions.className = "project-branch-actions";
+  for (const [label, view] of [["Files", "files"], ["Commits", "commits"]]) {
+    const button = browserButton(actions, label, () => {
+      branchPicker.value = name;
+      navigateBrowser({view});
+    });
+    button.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
+  }
+  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, status, name))
+    .setAttribute("aria-label", `Copy clone command for ${name}`);
 }
 
 function renderBrowser(result, commit) {
@@ -255,6 +338,8 @@ function selectBrowserView(view) {
 }
 byId("project-code-view").addEventListener("click", () => selectBrowserView("files"));
 byId("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
+byId("project-branches-view").addEventListener("click", () => selectBrowserView("branches"));
+branchBase.addEventListener("change", () => navigateBrowser({view: "branches"}));
 function pageHistory(offset) {
   if (browserResult && offset !== null) {
     const {path, commit, head} = browserResult;

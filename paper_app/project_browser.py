@@ -53,6 +53,45 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0):
                 "next_offset": offset + PAGE_SIZE if len(commits) > PAGE_SIZE else None}
 
 
+def compare_branches(db, account, project_id, *, base):
+    project = projects.scope(db, account, project_id)
+    refs = json.loads(project["refs"])
+    if not refs:
+        return {"base": None, "branches": []}
+    base = base or projects.default_branch(refs)
+    if base not in refs:
+        raise LookupError("Base branch unavailable.")
+    executable = shutil.which("git")
+    if not executable:
+        raise RuntimeError("Git is unavailable on this server.")
+    base_tip = refs[base]
+    comparisons = {base_tip: (0, 0, [base_tip])}
+    pack = db.execute("SELECT pack FROM projects WHERE id=?", (project_id,)).fetchone()[0]
+    with TemporaryDirectory(prefix="paper-project-branches-") as directory:
+        repo = git_repos.Repository(executable, directory, None)
+        repo.run("index-pack", "--stdin", input=bytes(pack))
+        for tip in set(refs.values()) - comparisons.keys():
+            behind, ahead = map(int, repo.output("rev-list", "--left-right", "--count",
+                                                f"{base_tip}...{tip}").split())
+            if behind and ahead:
+                try:
+                    ancestors = repo.output("merge-base", "--all", base_tip, tip).decode("ascii").split()
+                except subprocess.CalledProcessError as error:
+                    if error.returncode != 1:
+                        raise
+                    ancestors = []
+            else:
+                ancestors = [base_tip if ahead else tip]
+            comparisons[tip] = (ahead, behind, ancestors)
+    branches = []
+    for name in sorted(refs, key=lambda name: (name != base, name.casefold(), name)):
+        tip = refs[name]
+        ahead, behind, ancestors = comparisons[tip]
+        branches.append({"name": name, "tip": tip, "ahead": ahead, "behind": behind,
+                         "common_ancestors": ancestors})
+    return {"base": base, "branches": branches}
+
+
 def read_path(repo, revision, path):
     object_name = f"{revision}:{path}" if path else f"{revision}^{{tree}}"
     try:

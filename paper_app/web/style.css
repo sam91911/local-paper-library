@@ -929,6 +929,39 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .repository-log li + li { border-top: 1px solid var(--field-line); }
 .repository-log p { margin: .25rem 0 0; }
 
+.project-branch-panel > .project-branch-controls { padding-block: .65rem; }
+.project-branch-controls label { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.project-branch-controls select { max-width: min(22rem, 100%); }
+.project-branch-panel > .project-branch-grid { margin-inline: 0; overflow-x: auto; }
+.project-branch-grid:focus-visible { outline-offset: -3px; }
+#project-branch-table { width: 100%; min-width: 40rem; margin: 0; }
+#project-branch-table :is(th, td) { padding: .7rem .85rem; vertical-align: middle; }
+#project-branch-table thead { background: var(--soft); }
+#project-branch-table tbody th { width: 32%; font-weight: 400; overflow-wrap: anywhere; }
+#project-branch-table .project-branch-base-row { background: var(--accent-soft); }
+#project-branch-table tbody :is(th, td) { border-color: var(--line); }
+.project-branch-default {
+  display: inline-block;
+  margin-inline-start: .4rem;
+  padding-inline: .38rem;
+  border: 1px solid var(--field-line);
+  border-radius: .35rem;
+  font-size: .75rem;
+  color: var(--muted);
+}
+#project-branches th :is(code, a), #project-branches td small { display: block; color: var(--muted); }
+#project-branches th a { color: var(--accent-dark); }
+#project-branches td small code { display: inline-block; margin-inline-end: .35rem; }
+.project-branch-counts { display: grid; grid-template-columns: repeat(2, minmax(4.25rem, 1fr)); gap: .35rem; }
+.project-branch-counts span { font-size: .82rem; font-variant-numeric: tabular-nums; }
+.project-branch-counts > :first-child { text-align: end; }
+.project-branch-track { display: flex; height: .25rem; border-radius: .2rem; background: var(--line); }
+.project-branch-track span { border-radius: inherit; background: var(--accent); }
+.project-branch-behind { justify-content: end; }
+.project-branch-behind span { background: var(--tradeoff); }
+.project-branch-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+.project-branch-actions button { margin: 0; padding: .26rem .5rem; white-space: nowrap; font-size: .82rem; }
+
 .workspace-bar { justify-content: space-between; gap: .75rem; }
 .workspace-bar #workspace-nav-toggle { margin: 0; padding: .32rem .65rem; white-space: nowrap; }
 @media (max-width: 59.99rem) {

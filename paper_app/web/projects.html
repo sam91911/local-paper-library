@@ -42,10 +42,6 @@
     <details id="project-settings-menu" class="toolbar-menu" hidden>
       <summary>Project options</summary>
       <p><a id="project-physical-experiments" href="/physical-experiments">Physical experiment proposals</a></p>
-      <details id="project-branch-details">
-        <summary>Branches and linked experiments</summary>
-        <ul id="project-branches"></ul>
-      </details>
       <form id="project-edit" class="experiment-form" hidden>
         <label>Title <input name="title" required maxlength="160"></label>
         <label>Description <textarea name="description" maxlength="20000" rows="3"></textarea></label>
@@ -74,8 +70,9 @@
           <div class="repository-views" aria-label="Repository views">
             <button id="project-code-view" type="button" class="secondary" aria-pressed="true">Files</button>
             <button id="project-history-view" type="button" class="secondary" aria-pressed="false">Commits</button>
+            <button id="project-branches-view" type="button" class="secondary" aria-pressed="false">Branches</button>
           </div>
-          <label>Branch <select id="project-browser-branch"></select></label>
+          <label id="project-browser-branch-label">Branch <select id="project-browser-branch"></select></label>
           <details class="repository-clone toolbar-menu">
             <summary>Clone</summary>
             <label>HTTP(S) clone URL <input id="project-clone-url" readonly></label>
@@ -109,6 +106,17 @@
           </table>
           <div id="project-preview" class="project-preview" tabindex="0" hidden></div>
         </div>
+        <section id="project-branch-panel" class="repository-panel project-branch-panel" aria-label="Branch comparison" hidden>
+          <div class="project-branch-controls">
+            <label>Compare against <select id="project-branch-base"></select></label>
+          </div>
+          <div class="project-branch-grid" role="region" aria-label="Comparison table" tabindex="0">
+            <table id="project-branch-table" aria-label="Branches compared with the selected base" hidden>
+              <thead><tr><th scope="col">Branch</th><th scope="col">Commit difference</th><th scope="col">Relationship</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="project-branches"></tbody>
+            </table>
+          </div>
+        </section>
         <section id="project-history-panel" class="repository-panel" aria-label="Commit history" hidden>
           <ol id="project-history" class="repository-log"></ol>
           <div class="file-actions">
