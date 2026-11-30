@@ -376,7 +376,10 @@ function renderBrowser(result, commit) {
   nextCommits.disabled = result.next_offset === null;
 }
 
-branchPicker.addEventListener("change", () => navigateBrowser());
+branchPicker.addEventListener("change", () => {
+  const path = browserResult?.path ?? new URLSearchParams(location.search).get("path") ?? "";
+  return navigateBrowser({path, fallbackToRoot: true});
+});
 byId("project-tip").addEventListener("click", () => {
   byId("project-code-view").focus();
   return navigateBrowser({path: browserResult?.path, view: "files", fallbackToRoot: true});

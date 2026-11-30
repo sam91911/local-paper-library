@@ -141,6 +141,9 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
         {name: "main", tip: "abc", behind: 1, ahead: 0, common_ancestors: ["abc"]},
       ]}};
     const pinnedFile = "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0";
+    if (url === pinnedFile.replace("experiment%2F7", "main")) {
+      return {ok: true, json: async () => ({...responses[pinnedFile], branch: "main"})};
+    }
     const pinnedPage = url === pinnedFile.replace("offset=0", "offset=30") + `&commit=${commit}`;
     const response = pinnedPage ? {...responses[pinnedFile], previous_offset: 0, next_offset: null}
       : url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
@@ -385,4 +388,22 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(fileUrl.get("path"), path);
   assert.equal(fileUrl.get("branch"), "experiment/7");
   assert.equal(fileUrl.get("commit"), commit);
+
+  const branchControl = control("project-browser-branch");
+  branchControl.value = "main";
+  await branchControl.listeners.change();
+  const switchedBranch = new URLSearchParams(location.search);
+  assert.equal(switchedBranch.get("branch"), "main");
+  assert.equal(switchedBranch.get("path"), path);
+  assert.equal(switchedBranch.get("commit"), null);
+  assert.match(control("project-browser-status").textContent, /^Viewing main at /);
+  assert.equal(control("project-preview").hidden, false);
+
+  branchControl.value = "experiment/7";
+  await branchControl.listeners.change();
+  const fallbackBranch = new URLSearchParams(location.search);
+  assert.equal(fallbackBranch.get("path"), null);
+  assert.equal(fallbackBranch.get("commit"), null);
+  assert.match(control("project-browser-status").textContent, /^Viewing experiment\/7 at /);
+  assert.equal(control("project-file-table").hidden, false);
 });
