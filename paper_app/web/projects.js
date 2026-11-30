@@ -92,6 +92,25 @@ function showProject(project) {
   options(branchBase, branchOptions);
   branchPicker.disabled = branchBase.disabled = !project.default_branch;
   branchPicker.value = branchBase.value = project.default_branch || "";
+  const mergePanel = byId("project-merge-panel");
+  const mergeForm = byId("project-merge");
+  mergePanel.hidden = project.access === "read" || branchOptions.length < 2;
+  if (!mergePanel.hidden) {
+    const {source_branch, target_branch, username, comment} = mergeForm.elements;
+    const sameProject = mergeForm.dataset.project === String(project.id);
+    const source = sameProject && source_branch.value;
+    const target = sameProject && target_branch.value;
+    options(source_branch, branchOptions, "Choose a source branch");
+    options(target_branch, branchOptions);
+    source_branch.value = Object.hasOwn(project.branches, source) ? source : "";
+    target_branch.value = Object.hasOwn(project.branches, target) ? target : project.default_branch;
+    if (!sameProject) {
+      username.value = comment.value = "";
+      mergePanel.open = false;
+      byId("project-merge-status").replaceChildren();
+    }
+    mergeForm.dataset.project = project.id;
+  }
   const params = new URLSearchParams(location.search);
   const matchesProject = params.get("id") === String(project.id);
   if (matchesProject) {
@@ -459,6 +478,21 @@ submit("project-link", async form => {
     experiment_id: Number(form.elements.experiment.value)});
   showProject(project);
   status.textContent = "Experiment branch created from main.";
+});
+submit("project-merge", async form => {
+  const feedback = byId("project-merge-status");
+  feedback.replaceChildren();
+  const {source_branch, target_branch, username, comment} = form.elements;
+  try {
+    const {task_id} = await api("projects", {action: "request_merge", id: current.id,
+      git_revision: current.git_revision, source_branch: source_branch.value, target_branch: target_branch.value,
+      username: username.value.trim(), comment: comment.value});
+    comment.value = "";
+    feedback.append(`Merge task #${task_id} assigned. `);
+    add(feedback, "a", "View tasks").href = "/tasks";
+  } catch (error) {
+    feedback.textContent = error.message;
+  }
 });
 submit("project-share", async form => {
   const {project} = await api("projects", {action: "share", id: current.id,

@@ -120,7 +120,12 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   };
   let pendingRepositoryResponse;
   let pathRemovedAtTip = false;
-  const fetch = async url => {
+  const mergeRequests = [];
+  const fetch = async (url, options) => {
+    if (url === "/api/projects" && options?.method === "POST") {
+      mergeRequests.push(JSON.parse(options.body));
+      return {ok: true, json: async () => ({task_id: 21})};
+    }
     const pending = pendingRepositoryResponse;
     pendingRepositoryResponse = undefined;
     if (pending) await pending;
@@ -305,4 +310,27 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(new URLSearchParams(location.search).has("path"), false);
   assert.equal(control("project-file-table").hidden, false);
+
+  const mergePanel = control("project-merge-panel");
+  assert.equal(mergePanel.hidden, true);
+  const mergeForm = control("project-merge");
+  mergeForm.dataset = {};
+  const sourceBranch = element(), targetBranch = element();
+  const username = element(), comment = element();
+  Object.assign(mergeForm.elements, {source_branch: sourceBranch, target_branch: targetBranch, username, comment});
+  project = {...project, access: "write", git_revision: 9};
+  await control("project-refresh").listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(mergePanel.hidden, false);
+  assert.deepEqual(sourceBranch.children.map(option => option.value), ["", "experiment/7", "main"]);
+  assert.equal(targetBranch.value, "experiment/7");
+  sourceBranch.value = "main";
+  username.value = " codex ";
+  comment.value = "Preserve pinned links.";
+  mergeForm.listeners.submit({preventDefault() {}, currentTarget: mergeForm});
+  await new Promise(setImmediate);
+  assert.deepEqual(mergeRequests, [{action: "request_merge", id: 2, git_revision: 9,
+    source_branch: "main", target_branch: "experiment/7", username: "codex", comment: "Preserve pinned links."}]);
+  assert.equal(control("project-merge-status").children[1].href, "/tasks");
+  assert.equal(comment.value, "");
 });
