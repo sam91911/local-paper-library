@@ -565,8 +565,11 @@ byId("project-delete").addEventListener("click", () => run(async () => {
   status.textContent = "Project deleted.";
 }));
 function copyProjectClone(sshUrl) {
-  const branch = branchPicker.value === current.default_branch ? "" : branchPicker.value;
-  return copyCloneCommand("projects", current.id, status, branch, sshUrl);
+  const project = current;
+  const selectedBranch = branchPicker.value;
+  const branch = selectedBranch === project.default_branch ? "" : selectedBranch;
+  return copyCloneCommand("projects", project.id, status, branch, sshUrl,
+    () => current?.id === project.id && branchPicker.value === selectedBranch);
 }
 
 byId("project-copy-clone").addEventListener("click", () => copyProjectClone());

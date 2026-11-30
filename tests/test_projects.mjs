@@ -364,6 +364,19 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await sshCopy;
   assert.equal(cloneStatus.textContent, httpsCommand);
 
+  let rejectOtherBranchCopy;
+  cloneStatus.textContent = "";
+  clipboard.writeText = () => new Promise((_, reject) => { rejectOtherBranchCopy = reject; });
+  const otherBranchCopy = control("project-copy-clone").listeners.click();
+  const selectedBranch = control("project-browser-branch");
+  selectedBranch.value = "main";
+  await selectedBranch.listeners.change();
+  rejectOtherBranchCopy(new Error("Clipboard request failed after changing branches"));
+  await otherBranchCopy;
+  assert.equal(cloneStatus.textContent, "");
+  selectedBranch.value = "experiment/7";
+  await selectedBranch.listeners.change();
+
   let rejectCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
   const pendingCopy = copyPermalink.listeners.click();
