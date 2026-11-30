@@ -283,7 +283,7 @@ function renderBranch(rows, branch, base, maxCount) {
     anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
   }
   const request = browserRequest;
-  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, cloneStatus, name, undefined,
+  browserButton(actions, "Copy clone", () => copyProjectCloneCommand(current.id, name, undefined,
     () => request === browserRequest))
     .setAttribute("aria-label", `Copy clone command for ${name}`);
 }
@@ -568,12 +568,18 @@ byId("project-delete").addEventListener("click", () => run(async () => {
   await loadTokens();
   status.textContent = "Project deleted.";
 }));
+function copyProjectCloneCommand(id, branch, sshUrl, isCurrent) {
+  if (!isCurrent()) return;
+  cloneStatus.textContent = "";
+  return copyCloneCommand("projects", id, cloneStatus, branch, sshUrl, isCurrent);
+}
+
 function copyProjectClone(sshUrl) {
   const project = current;
   const selectedBranch = branchPicker.value;
   const branch = selectedBranch === project.default_branch ? "" : selectedBranch;
   const request = browserRequest;
-  return copyCloneCommand("projects", project.id, cloneStatus, branch, sshUrl,
+  return copyProjectCloneCommand(project.id, branch, sshUrl,
     () => request === browserRequest);
 }
 
