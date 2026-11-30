@@ -131,14 +131,13 @@ function browserUrl({path = "", commit, branch, offset = 0, view = browserView} 
   const params = new URLSearchParams({id: current.id});
   if (view === "branches") {
     if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
-  } else {
-    const includeSelectedBranch = commit || branchPicker.value !== current.default_branch;
-    const selectedBranch = branch ?? (includeSelectedBranch ? branchPicker.value : "");
-    if (selectedBranch) params.set("branch", selectedBranch);
-    if (path) params.set("path", path);
-    if (commit) params.set("commit", commit);
-    if (offset) params.set("offset", offset);
   }
+  const includeSelectedBranch = commit || branchPicker.value !== current.default_branch;
+  const selectedBranch = branch ?? (includeSelectedBranch ? branchPicker.value : "");
+  if (selectedBranch) params.set("branch", selectedBranch);
+  if (path) params.set("path", path);
+  if (commit) params.set("commit", commit);
+  if (offset && view !== "branches") params.set("offset", offset);
   if (view !== "files") params.set("view", view);
   return `/projects?${params}`;
 }
@@ -193,6 +192,7 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
 
 async function loadBranches() {
   const request = ++browserRequest;
+  browserResult = undefined;
   const rows = byId("project-branches");
   const table = byId("project-branch-table");
   rows.replaceChildren();
@@ -384,7 +384,7 @@ function selectBrowserView(view) {
 byId("project-code-view").addEventListener("click", () => selectBrowserView("files"));
 byId("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
 byId("project-branches-view").addEventListener("click", () => selectBrowserView("branches"));
-branchBase.addEventListener("change", () => navigateBrowser({view: "branches"}));
+branchBase.addEventListener("change", () => selectBrowserView("branches"));
 function pageHistory(offset) {
   if (browserResult && offset !== null) {
     const {path, pinnedCommit} = browserResult;

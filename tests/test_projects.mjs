@@ -210,7 +210,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(control("project-browser-status").textContent, "");
   assert.equal(control("project-permalink-status").textContent, "");
   clipboard.writeText = writeText;
-  assert.equal(location.search, "?id=2&view=branches");
+  const branchContext = new URLSearchParams(location.search);
+  assert.equal(branchContext.get("view"), "branches");
+  assert.equal(branchContext.get("branch"), "experiment/7");
+  assert.equal(branchContext.get("path"), path);
+  assert.equal(branchContext.get("commit"), null);
   assert.equal(control("project-file-view").hidden, true);
   assert.equal(control("project-branch-table").hidden, false);
   const rows = control("project-branches");
@@ -218,7 +222,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
 
   control("project-branch-base").value = "experiment/7";
   await control("project-branch-base").listeners.change();
-  assert.equal(location.search, "?id=2&base=experiment%2F7&view=branches");
+  assert.equal(new URLSearchParams(location.search).get("base"), "experiment/7");
+  assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(rows.children[1].children[2].children[0].textContent, "Included in experiment/7");
   rows.children[0].children[3].children[0].children[1].listeners.click();
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
@@ -243,6 +248,16 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   defaultPermalink.listeners.click({preventDefault() {}});
   await new Promise(setImmediate);
   assert.equal(tip.hidden, false);
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  await control("project-branches-view").listeners.click();
+  control("project-branch-base").value = "experiment/7";
+  await control("project-branch-base").listeners.change();
+  const pinnedBranchContext = new URLSearchParams(location.search);
+  assert.equal(pinnedBranchContext.get("branch"), "experiment/7");
+  assert.equal(pinnedBranchContext.get("path"), path);
+  assert.equal(pinnedBranchContext.get("commit"), commit);
+  await control("project-code-view").listeners.click();
+  assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
   const commitsLink = control("project-latest-commit").children.findLast(child => child.textContent === "View commits");
   const commitsUrl = new URL(commitsLink.href, location.origin);
