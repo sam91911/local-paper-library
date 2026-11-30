@@ -284,6 +284,10 @@ function renderBrowser(result, commit) {
   const headline = result.history.find(entry => entry.id === result.commit);
   if (headline) add(revision, "span", `${headline.subject || "(no commit message)"} · ${headline.author} · `);
   repositoryLink(revision, "View commits", {path: result.path, commit, view: "commits"});
+  if (browserView === "files") {
+    revision.append(" · ");
+    repositoryLink(revision, "Permalink", {path: result.path, commit: result.commit, view: "files"});
+  }
   const files = byId("project-files");
   if (result.kind === "directory") {
     byId("project-file-table").hidden = false;

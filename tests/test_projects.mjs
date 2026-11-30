@@ -108,12 +108,19 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const ssh = "ssh://paper-library@ssh.example:2222/git/projects/2.git";
   let project = {id: 2, title: "Research", access: "read", git_path: "/git/projects/2.git",
     git_ssh_url: ssh, default_branch: "main", branches: {main: "abc", "experiment/7": "def"}, experiments: []};
-  const location = {pathname: "/projects", search: "?id=2&branch=experiment/7", hash: "", origin: "https://library.example"};
+  const path = "docs/review notes.txt";
+  const commit = "d".repeat(40);
+  const location = {pathname: "/projects", search: "?id=2&branch=experiment/7&path=docs%2Freview+notes.txt",
+    hash: "", origin: "https://library.example"};
   const history = {pushState(_, __, url) { location.search = new URL(url, location.origin).search; }};
   const fetch = async url => {
     const responses = {"/api/account": {account: {id: 1}}, "/api/experiments": {experiments: []},
       "/api/git-tokens": {tokens: []}, "/api/projects": {projects: [project]},
       "/api/projects?id=2": {project},
+      "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0": {
+        kind: "file", branch: "experiment/7", path, commit, head: commit, preview: "text", text: "Review evidence",
+        history: [], previous_offset: null, next_offset: null,
+      },
       "/api/project-branches?id=2&base=main": {base: "main", branches: [
         {name: "main", tip: "abc", behind: 0, ahead: 0, common_ancestors: ["abc"]},
         {name: "experiment/7", tip: "def", behind: 0, ahead: 1, common_ancestors: ["abc"]},
@@ -129,6 +136,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     window: element(), fetch, history, location, URLSearchParams,
     navigator: {clipboard: {writeText: async command => copied.push(command)}}});
   await new Promise(setImmediate);
+  const permalink = control("project-latest-commit").children.find(child => child.textContent === "Permalink");
+  assert.equal(permalink.href, `/projects?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&commit=${commit}`);
   assert.equal(control("project-clone-url").value, location.origin + project.git_path);
   assert.equal(control("project-ssh-clone").hidden, false);
   assert.equal(control("project-ssh-clone-url").value, ssh);
