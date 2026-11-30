@@ -959,8 +959,8 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .project-branch-track span { border-radius: inherit; background: var(--accent); }
 .project-branch-behind { justify-content: end; }
 .project-branch-behind span { background: var(--tradeoff); }
-.project-branch-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
-.project-branch-actions button { margin: 0; padding: .26rem .5rem; white-space: nowrap; font-size: .82rem; }
+.project-branch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.project-branch-actions :is(a, button) { margin: 0; padding: .26rem .5rem; white-space: nowrap; font-size: .82rem; }
 
 .workspace-bar { justify-content: space-between; gap: .75rem; }
 .workspace-bar #workspace-nav-toggle { margin: 0; padding: .32rem .65rem; white-space: nowrap; }

@@ -145,6 +145,7 @@ function browserUrl({path = "", commit, branch, offset = 0, view = browserView} 
 function navigateBrowser(options = {}) {
   const url = browserUrl(options);
   if (location.pathname + location.search !== url) history.pushState(null, "", url);
+  if (options.branch !== undefined) branchPicker.value = options.branch;
   setBrowserView(options.view || browserView);
   return loadBrowser(options);
 }
@@ -261,11 +262,8 @@ function renderBranch(rows, branch, base, maxCount) {
   const actions = add(add(row, "td"), "div");
   actions.className = "project-branch-actions";
   for (const [label, view] of [["Files", "files"], ["Commits", "commits"]]) {
-    const button = browserButton(actions, label, () => {
-      branchPicker.value = name;
-      navigateBrowser({view});
-    });
-    button.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
+    const anchor = repositoryLink(actions, label, {branch: name, view});
+    anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
   }
   browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, status, name))
     .setAttribute("aria-label", `Copy clone command for ${name}`);

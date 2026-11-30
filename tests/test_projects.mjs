@@ -225,7 +225,16 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(new URLSearchParams(location.search).get("base"), "experiment/7");
   assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(rows.children[1].children[2].children[0].textContent, "Included in experiment/7");
-  rows.children[0].children[3].children[0].children[1].listeners.click();
+  const experimentActions = rows.children[0].children[3].children[0].children;
+  const mainActions = rows.children[1].children[3].children[0].children;
+  assert.equal(experimentActions[0].href, "/projects?id=2&branch=experiment%2F7");
+  assert.equal(experimentActions[1].href, "/projects?id=2&branch=experiment%2F7&view=commits");
+  assert.equal(mainActions[0].href, "/projects?id=2&branch=main");
+  experimentActions[1].listeners.click({
+    ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(new URLSearchParams(location.search).get("view"), "branches");
+  experimentActions[1].listeners.click({preventDefault() {}});
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
   assert.equal(control("project-branch-panel").hidden, true);
 
