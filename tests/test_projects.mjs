@@ -131,7 +131,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
         {name: "experiment/7", tip: "def", behind: 0, ahead: 0, common_ancestors: ["def"]},
         {name: "main", tip: "abc", behind: 1, ahead: 0, common_ancestors: ["abc"]},
       ]}};
-    const response = responses[url];
+    const pinnedFile = "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0";
+    const response = url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
@@ -220,4 +221,14 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const copyDefaultPermalink = control("project-latest-commit").children.find(child => child.textContent === "Copy permalink");
   await copyDefaultPermalink.listeners.click();
   assert.equal(copied.pop(), location.origin + permalink.href);
+
+  const tip = control("project-tip");
+  assert.equal(tip.hidden, true);
+  defaultPermalink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  assert.equal(tip.hidden, false);
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  await tip.listeners.click();
+  assert.equal(new URLSearchParams(location.search).has("commit"), false);
+  assert.equal(tip.hidden, true);
 });

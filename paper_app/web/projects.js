@@ -272,7 +272,7 @@ function renderBrowser(result, commit) {
     return;
   }
   browserStatus.textContent = `Viewing ${result.branch} at ${result.commit.slice(0, 12)}`;
-  byId("project-tip").hidden = result.commit === result.head;
+  byId("project-tip").hidden = !commit;
   const breadcrumb = byId("project-path");
   const segments = result.path ? result.path.split("/") : [];
   if (segments.length) repositoryLink(breadcrumb, current.title, {commit});
