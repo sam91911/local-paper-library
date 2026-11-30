@@ -67,6 +67,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const document = {getElementById: control, createElement: element, activeElement: null};
   save.focus = () => { document.activeElement = save; };
   const recover = control("project-recover-settings");
+  edit.contains = node => [save, recover, ...Object.values(edit.elements)].includes(node);
   recover.focus = () => { document.activeElement = recover; };
   vm.runInNewContext(source, {document, window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
@@ -175,11 +176,15 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   submit();
   await settle();
   assert.equal(document.activeElement, recover);
+  let finishReadOnlyRecovery;
+  pendingRecovery = new Promise(resolve => { finishReadOnlyRecovery = resolve; });
   recover.listeners.click();
+  document.activeElement = edit.elements.description;
+  finishReadOnlyRecovery();
   await settle();
   assert.equal(edit.hidden, true);
   assert.equal(settings.open, true);
-  assert.equal(document.activeElement, settingsSummary);
+  assert.ok(document.activeElement === settingsSummary, "focus should move out of the hidden form");
   assert.match(status.textContent, /read-only/);
 });
 

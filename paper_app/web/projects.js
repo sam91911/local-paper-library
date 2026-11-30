@@ -501,9 +501,10 @@ recoverSettings.addEventListener("click", async () => {
   }
   if (current !== previousProject) return;
   const focusedRecovery = document.activeElement === recoverSettings;
+  const focusedEdit = project.access === "read" && edit.contains(document.activeElement);
   showProject(project, {preserveEditsAgainst: previousProject});
   if (project.access === "read") {
-    if (focusedRecovery) byId("project-settings-summary").focus();
+    if (focusedEdit) byId("project-settings-summary").focus();
     status.textContent = "This project is read-only.";
     return;
   }
