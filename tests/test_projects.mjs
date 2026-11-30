@@ -55,8 +55,9 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     }
   };
   const window = element();
-  vm.runInNewContext(source, {document: {getElementById: control, createElement: element},
-    window, api, location, URLSearchParams});
+  const document = {getElementById: control, createElement: element, activeElement: null};
+  save.focus = () => { document.activeElement = save; };
+  vm.runInNewContext(source, {document, window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
   const submit = () => edit.listeners.submit({preventDefault() {}, currentTarget: edit});
   const status = control("project-status");
@@ -84,11 +85,18 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   assert.deepEqual(revisions, [1]);
 
-  control("project-refresh").listeners.click();
+  const recover = control("project-recover-settings");
+  assert.equal(recover.hidden, false);
+  document.activeElement = recover;
+  recover.listeners.click();
   await settle();
   assert.equal(edit.elements.title.value, "Updated elsewhere");
+  assert.equal(edit.elements.description.value, "My draft");
   assert.equal(save.disabled, false);
-  edit.elements.description.value = "My draft";
+  assert.equal(recover.hidden, true);
+  assert.equal(document.activeElement, save);
+  assert.match(status.textContent, /Review your edits/);
+  assert.deepEqual(revisions, [1]);
   listUnavailable = true;
   const settings = control("project-settings-menu");
   settings.open = true;

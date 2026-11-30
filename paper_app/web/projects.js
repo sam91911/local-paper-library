@@ -5,6 +5,7 @@ const status = byId("project-status");
 const picker = byId("project-picker").elements.project;
 const edit = byId("project-edit");
 const saveProject = edit.querySelector("button");
+const recoverSettings = byId("project-recover-settings");
 const link = byId("project-link");
 const tokenForm = byId("git-token-form");
 const branchPicker = byId("project-browser-branch");
@@ -49,16 +50,17 @@ function options(field, records, placeholder) {
   for (const {id, title} of records) add(field, "option", title).value = id;
 }
 
-function showProject(project, {submittedSettings} = {}) {
+function showProject(project, {preserveEditsAgainst} = {}) {
   current = project;
   saveProject.disabled = false;
+  recoverSettings.hidden = true;
   ++browserRequest;
   browserResult = undefined;
   byId("project-detail").hidden = !project;
   byId("project-repository-controls").hidden = !project;
   const settings = byId("project-settings-menu");
   settings.hidden = !project;
-  if (!submittedSettings) settings.open = false;
+  if (!preserveEditsAgainst) settings.open = false;
   byId("project-empty").hidden = Boolean(project);
   picker.value = project?.id || "";
   if (!project) return;
@@ -77,7 +79,7 @@ function showProject(project, {submittedSettings} = {}) {
   edit.hidden = project.access === "read";
   for (const field of ["title", "description"]) {
     const input = edit.elements[field];
-    if (!submittedSettings || input.value === submittedSettings[field]) input.value = project[field];
+    if (!preserveEditsAgainst || input.value === preserveEditsAgainst[field]) input.value = project[field];
   }
   const owned = experiments.filter(experiment => experiment.owner_id === account.id &&
     !project.experiments.some(item => item.id === experiment.id));
@@ -465,15 +467,28 @@ submit("project-edit", async form => {
   } catch (error) {
     if (error.status !== 409) throw error;
     saveProject.disabled = true;
-    status.textContent = "This project changed. Copy any edits you want to keep, then refresh the project.";
+    recoverSettings.hidden = false;
+    status.textContent = "This project changed. Reload the latest details to review your edits before saving again.";
     return;
   }
-  showProject(project, {submittedSettings});
+  showProject(project, {preserveEditsAgainst: submittedSettings});
   status.textContent = "Project saved.";
   await loadProjectOptions(project.id).catch(() => {
     status.textContent = "Project saved. Refresh to update the project list.";
   });
 });
+recoverSettings.addEventListener("click", () => run(async () => {
+  const previousProject = current;
+  const {project} = await api(`projects?id=${previousProject.id}`);
+  const focusedRecovery = document.activeElement === recoverSettings;
+  showProject(project, {preserveEditsAgainst: previousProject});
+  if (project.access === "read") {
+    status.textContent = "This project is read-only.";
+    return;
+  }
+  if (focusedRecovery) saveProject.focus();
+  status.textContent = "Latest project details loaded. Review your edits before saving.";
+}));
 submit("project-link", async form => {
   const {project} = await api("projects", {action: "link_experiment", id: current.id,
     experiment_id: Number(form.elements.experiment.value)});
