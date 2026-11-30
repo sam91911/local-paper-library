@@ -163,6 +163,24 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(edit.elements.title.value, "Other project");
   assert.equal(edit.elements.description.value, "Other project's draft");
   assert.doesNotMatch(status.textContent, /Review your edits/);
+
+  const settingsSummary = control("project-settings-summary");
+  settingsSummary.focus = () => { document.activeElement = settingsSummary; };
+  location.search = "?id=2";
+  window.listeners.popstate();
+  await settle();
+  settings.open = true;
+  project = {...project, revision: 7, access: "read"};
+  save.focus();
+  submit();
+  await settle();
+  assert.equal(document.activeElement, recover);
+  recover.listeners.click();
+  await settle();
+  assert.equal(edit.hidden, true);
+  assert.equal(settings.open, true);
+  assert.equal(document.activeElement, settingsSummary);
+  assert.match(status.textContent, /read-only/);
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
