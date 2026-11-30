@@ -282,13 +282,14 @@ function renderBrowser(result, commit) {
   browserStatus.textContent = `Viewing ${result.branch} at ${result.commit.slice(0, 12)}`;
   byId("project-tip").hidden = !commit;
   const breadcrumb = byId("project-path");
+  const filesControl = byId("project-code-view");
   const segments = result.path ? result.path.split("/") : [];
-  if (segments.length) repositoryLink(breadcrumb, current.title, {commit});
+  if (segments.length) repositoryLink(breadcrumb, current.title, {commit}, filesControl);
   else add(breadcrumb, "strong", current.title);
   for (const [index, segment] of segments.entries()) {
     breadcrumb.append(" / ");
     if (index === segments.length - 1) add(breadcrumb, "strong", segment);
-    else repositoryLink(breadcrumb, segment, {path: segments.slice(0, index + 1).join("/"), commit});
+    else repositoryLink(breadcrumb, segment, {path: segments.slice(0, index + 1).join("/"), commit}, filesControl);
   }
 
   const revision = byId("project-latest-commit");
@@ -333,7 +334,7 @@ function renderBrowser(result, commit) {
     byId("project-file-table").hidden = false;
     if (segments.length) {
       const row = add(files, "tr");
-      repositoryLink(add(row, "td"), "..", {path: segments.slice(0, -1).join("/"), commit});
+      repositoryLink(add(row, "td"), "..", {path: segments.slice(0, -1).join("/"), commit}, filesControl);
       add(row, "td", "Parent directory");
     }
     if (!result.entries.length) {
@@ -344,7 +345,7 @@ function renderBrowser(result, commit) {
       const row = add(files, "tr");
       const name = add(row, "td");
       if (entry.kind === "other") add(name, "span", entry.name);
-      else repositoryLink(name, entry.name, {path: [...segments, entry.name].join("/"), commit});
+      else repositoryLink(name, entry.name, {path: [...segments, entry.name].join("/"), commit}, filesControl);
       add(row, "td", {directory: "Directory", file: "File", other: "Other"}[entry.kind]);
     }
   } else {

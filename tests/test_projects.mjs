@@ -150,6 +150,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     if (url === pinnedFile.replace("docs%2Freview+notes.txt", "")) {
       return {ok: true, json: async () => ({...responses[pinnedFile], kind: "directory", path: "", entries: []})};
     }
+    if (url === pinnedFile.replace("docs%2Freview+notes.txt", "docs") + `&commit=${commit}`) {
+      const directory = {...responses[pinnedFile], kind: "directory", path: "docs",
+        entries: [{name: "review notes.txt", kind: "file"}]};
+      return {ok: true, json: async () => directory};
+    }
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
@@ -357,4 +362,27 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(new URLSearchParams(location.search).get("view"), null);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
   assert.equal(codeControl.focused, true);
+
+  await new Promise(setImmediate);
+  defaultPermalink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  const directoryLink = control("project-path").children.find(child => child.textContent === "docs");
+  codeControl.focused = false;
+  directoryLink.listeners.click({
+    ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
+  });
+  assert.equal(codeControl.focused, false);
+  assert.equal(new URLSearchParams(location.search).get("path"), path);
+  directoryLink.listeners.click({preventDefault() {}});
+  assert.equal(codeControl.focused, true);
+  assert.equal(new URLSearchParams(location.search).get("path"), "docs");
+  await new Promise(setImmediate);
+  const fileLink = control("project-files").children[1].children[0].children[0];
+  codeControl.focused = false;
+  fileLink.listeners.click({preventDefault() {}});
+  assert.equal(codeControl.focused, true);
+  const fileUrl = new URLSearchParams(location.search);
+  assert.equal(fileUrl.get("path"), path);
+  assert.equal(fileUrl.get("branch"), "experiment/7");
+  assert.equal(fileUrl.get("commit"), commit);
 });
