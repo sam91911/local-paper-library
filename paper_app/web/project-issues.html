@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project issues · Paper Library</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="workspace-shell">
+<!-- workspace-shell -->
+<header class="page-header"><h1 id="issue-page-title">Project issues</h1></header>
+<main class="page-content" id="workspace-content" tabindex="-1">
+  <p id="issue-status" role="status"></p>
+  <p id="issue-sign-in" hidden><a href="/account">Sign in to view project issues</a></p>
+  <div id="issue-workspace" hidden>
+    <nav class="file-actions" aria-label="Project issue navigation">
+      <a id="issue-project-link">Back to project</a>
+      <a id="issue-list-link" hidden>Back to issue list</a>
+    </nav>
+    <div class="task-toolbar">
+      <label id="issue-filter-label">Status
+        <select id="issue-filter">
+          <option value="open">Open</option>
+          <option value="closed">Closed</option>
+          <option value="all">All statuses</option>
+        </select>
+      </label>
+      <button id="issue-edit" type="button" hidden>New issue</button>
+    </div>
+    <article id="issue-detail" hidden>
+      <h2 id="issue-title"></h2>
+      <p id="issue-meta"></p>
+      <div id="issue-body" class="task-description"></div>
+    </article>
+    <form id="issue-form" class="task-card" hidden>
+      <h2 id="issue-form-title">New issue</h2>
+      <label>Title <input name="title" maxlength="160" required></label>
+      <label>Description <textarea name="body" maxlength="20000" rows="6" required></textarea></label>
+      <label>Assignee <select name="assignee"><option value="">Unassigned</option></select></label>
+      <label id="issue-edit-status" hidden>Status
+        <select name="status">
+          <option value="open">Open</option>
+          <option value="closed">Closed</option>
+        </select>
+      </label>
+      <button>Save issue</button>
+      <button id="issue-cancel" class="secondary" type="button">Cancel</button>
+    </form>
+    <h2 id="issue-list-title">Issues</h2>
+    <ul id="issue-list" class="task-list" aria-labelledby="issue-list-title"></ul>
+    <a id="issue-older" hidden>Older results</a>
+    <form id="issue-comment" class="task-card" hidden>
+      <label>Comment <textarea name="body" maxlength="10000" rows="4" required></textarea></label>
+      <button>Post comment</button>
+    </form>
+  </div>
+</main>
+<script src="/assets/api.js"></script>
+<script src="/assets/project-issues.js"></script>
+</body>
+</html>

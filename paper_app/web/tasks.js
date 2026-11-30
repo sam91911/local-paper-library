@@ -4,6 +4,8 @@ const taskElement = id => document.getElementById(id);
 const taskStatus = taskElement("task-status");
 const taskForm = taskElement("task-editor");
 const taskFilter = taskElement("task-filter");
+const taskSearch = taskElement("task-search");
+const taskTag = taskElement("task-tag");
 const taskStatusLabels = {open: "Open", in_progress: "In progress", closed: "Closed"};
 let taskItems = [];
 let editingTask;
@@ -28,6 +30,7 @@ function openTaskEditor(task) {
   for (const name of ["title", "description", "assignee", "due_on", "issue_url", "status"]) {
     if (task) taskForm.elements[name].value = task[name] ?? "";
   }
+  taskForm.elements.tags.value = (task?.tags || []).join(", ");
   taskForm.hidden = false;
   (taskElement("task-details").disabled ? taskForm.elements.status : taskForm.elements.title).focus();
 }
@@ -36,11 +39,16 @@ function renderTasks() {
   const list = taskElement("task-list");
   list.replaceChildren();
   const filter = taskFilter.value;
+  const query = taskSearch.value.trim().toLowerCase();
+  const tag = taskTag.value;
   const today = new Date();
   const localDate = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"),
     String(today.getDate()).padStart(2, "0")].join("-");
   for (const task of taskItems) {
     if (filter !== "all" && (task.status === "closed") !== (filter === "closed")) continue;
+    if (query && query.replace(/^#/, "") !== String(task.id) &&
+        ![task.title, task.description, task.assignee].some(value => value?.toLowerCase().includes(query))) continue;
+    if (tag && !task.tag_keys?.includes(tag)) continue;
     const row = taskPart(list, "li", "");
     row.className = "task-card";
     const header = taskPart(row, "div", "");
@@ -53,6 +61,7 @@ function renderTasks() {
       if (!savingTask) openTaskEditor(task);
     });
     taskPart(row, "p", `${taskStatusLabels[task.status]} · Created by ${task.creator} · ${task.assignee || "Unassigned"}`);
+    if (task.tags?.length) taskPart(row, "p", task.tags.join(" · "));
     if (task.due_on) {
       const overdue = task.status !== "closed" && task.due_on < localDate;
       const deadline = taskPart(row, "p", overdue ? "Overdue · " : "Due ");
@@ -67,10 +76,20 @@ function renderTasks() {
 
 async function loadTasks() {
   ({tasks: taskItems} = await api("tasks"));
+  const currentTag = taskTag.value;
+  const labels = new Map(taskItems.flatMap(task => (task.tags || []).map((label, index) => [task.tag_keys[index], label])));
+  taskTag.replaceChildren();
+  taskPart(taskTag, "option", "All tags").value = "";
+  for (const [key, label] of [...labels].sort((a, b) => a[1].localeCompare(b[1]))) {
+    taskPart(taskTag, "option", label).value = key;
+  }
+  taskTag.value = labels.has(currentTag) ? currentTag : "";
   renderTasks();
 }
 
 taskFilter.addEventListener("change", renderTasks);
+taskSearch.addEventListener("input", renderTasks);
+taskTag.addEventListener("change", renderTasks);
 taskElement("new-task").addEventListener("click", () => openTaskEditor());
 taskElement("cancel-task").addEventListener("click", () => { taskForm.hidden = true; });
 taskForm.addEventListener("submit", async event => {
@@ -82,7 +101,8 @@ taskForm.addEventListener("submit", async event => {
   if (!taskElement("task-details").disabled) {
     Object.assign(data, {title: fields.title.value, description: fields.description.value,
       assignee: fields.assignee.value.trim() || null, due_on: fields.due_on.value || null,
-      issue_url: fields.issue_url.value.trim() || null});
+      issue_url: fields.issue_url.value.trim() || null,
+      tags: fields.tags.value.split(",").map(tag => tag.trim()).filter(Boolean)});
   }
   const submit = taskForm.querySelector("button");
   taskElement("new-task").disabled = true;

@@ -70,6 +70,8 @@ function showProject(project, {preserveEditsAgainst} = {}) {
   if (!project) return;
   byId("project-title").textContent = `${project.title} · #${project.id}`;
   byId("project-description").textContent = project.description;
+  byId("project-issues-link").href = `/project-issues?project_id=${project.id}`;
+  byId("project-logs-link").href = `/logs?project_id=${project.id}`;
   byId("project-physical-experiments").href = `/physical-experiments?project=${project.id}`;
   const deletion = byId("project-delete-settings");
   deletion.hidden = project.access !== "owner";

@@ -14,6 +14,8 @@
   <p id="task-sign-in" hidden><a href="/account">Sign in to manage tasks</a></p>
   <div id="task-workspace" hidden>
     <div class="task-toolbar">
+      <label>Search tasks <input id="task-search" type="search" maxlength="160"></label>
+      <label>Tag <select id="task-tag"><option value="">All tags</option></select></label>
       <label>Show
         <select id="task-filter">
           <option value="">Open and in progress</option>
@@ -28,6 +30,8 @@
       <fieldset id="task-details">
         <label>Title <input name="title" required maxlength="160"></label>
         <label>Description <textarea name="description" rows="5" maxlength="10000"></textarea></label>
+        <label>Tags <input name="tags" placeholder="e.g. research, follow-up" aria-describedby="task-tag-help"></label>
+        <p id="task-tag-help">Separate tags with commas.</p>
         <label>Assignee username <input name="assignee" maxlength="32"></label>
         <label>Deadline <input name="due_on" type="date"></label>
         <label>GitHub issue URL <input name="issue_url" type="url" maxlength="512" placeholder="https://github.com/owner/repo/issues/123"></label>

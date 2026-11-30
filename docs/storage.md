@@ -52,3 +52,14 @@ if [ -d "$PAPER_PDF_DIR" ]; then cp -a -- "$PAPER_PDF_DIR" "$backup_dir/pdfs"; f
 To restore, set `PAPER_DATABASE_URL` to a new empty database and run `pg_restore --exit-on-error --single-transaction --no-owner --dbname="$PAPER_DATABASE_URL" "$backup_dir/library.dump"`. Restore the PDFs to the original absolute `PAPER_PDF_DIR` path on the restore host, then run the integrity check and open a PDF and artifact in the restored library.
 
 還原時，將 `PAPER_DATABASE_URL` 指向全新的空資料庫，再執行 `pg_restore --exit-on-error --single-transaction --no-owner --dbname="$PAPER_DATABASE_URL" "$backup_dir/library.dump"`。在還原主機上將 PDF 放回原本的 `PAPER_PDF_DIR` 絕對路徑，接著檢查完整性，並在還原後的論文庫中開啟 PDF 與產出檔確認。
+
+
+## Logs and project issues
+
+The database stores log entries, their continuation links, project issues and comments, and task tags. Log lists return metadata in pages of up to 30 entries. The full text is read when an entry is opened. This bounds the amount of log text loaded for browsing and includes the records in existing database backups. Server memory and database size have not been benchmarked for this change.
+
+Use **Logs** in the sidebar for personal running notes or choose a project to share a log with its members. Start a log type or continue from any entry in that scope. Continuing from the same entry twice creates two branches. Use **Documents** for conclusion reports and teaching notes.
+
+Open **Issues** on a project to track work in that project. Members with write access can create and edit issues, assign them to another writer, change their status, and add comments. **Tasks** supports free-text and tag filters for the personal queue.
+
+Existing Documents already store their Markdown in the database. Configuration, shipped templates, Git hooks, and backup manifests serve as inputs to startup, packaging, Git, or restore operations and stay on disk.

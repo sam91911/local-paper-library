@@ -29,7 +29,7 @@ from . import database as storage
 from . import git_repos, git_tokens, mentions, project_browser, projects, supervisor, tags
 from . import passkeys
 from . import agent_schedules, compute_tasks
-from . import account_routes, accounts, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
+from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
 from .pdf import import_pdf, spreadsheet_text
 
 WEB_ROOT = Path(__file__).resolve().with_name("web")
@@ -43,6 +43,10 @@ ASSETS = {
     "/documents": PAGE,
     "/news": PAGE,
     "/discussions": PAGE,
+    "/logs": ("logs.html", "text/html; charset=utf-8"),
+    "/assets/logs.js": ("logs.js", "text/javascript; charset=utf-8"),
+    "/project-issues": ("project-issues.html", "text/html; charset=utf-8"),
+    "/assets/project-issues.js": ("project-issues.js", "text/javascript; charset=utf-8"),
     "/tasks": ("tasks.html", "text/html; charset=utf-8"),
     "/assets/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
     "/agent-goals": ("agent-goals.html", "text/html; charset=utf-8"),
@@ -496,13 +500,28 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": "Could not read comments."})
         elif route in ("/api/experiments", "/api/experiment-detail", "/api/experiment-compute",
                        "/api/research-tools", "/api/research-findings", "/api/research-goals",
-                       "/api/tasks", "/api/document-goals"):
+                       "/api/tasks", "/api/logs", "/api/project-issues", "/api/document-goals"):
             try:
                 with library.connect(self.server.database) as db:
                     storage.begin(db)
                     account = self.require_account(db)
                     if route == "/api/tasks":
-                        data = tasks.read(db, account)
+                        params = parse_qs(url.query)
+                        data = tasks.read(db, account, query=params.get("q", [None])[0],
+                                          tag=params.get("tag", [None])[0])
+                    elif route in ("/api/logs", "/api/project-issues"):
+                        params = parse_qs(url.query, keep_blank_values=True)
+                        try:
+                            ids = {name: skills.query_id(params[name][0]) for name in ("project_id", "id", "before")
+                                   if name in params}
+                        except ValueError:
+                            raise ValueError("Choose a valid project, item, or page cursor.") from None
+                        if route == "/api/logs":
+                            data = activity.read_logs(db, account, project_id=ids.get("project_id"),
+                                                      item_id=ids.get("id"), before=ids.get("before"))
+                        else:
+                            data = activity.read_issues(db, account, ids.get("project_id"), item_id=ids.get("id"),
+                                                        before=ids.get("before"), status=params.get("status", [None])[0])
                     elif route == "/api/document-goals":
                         data = {"goals": document_context.options(db, account)}
                     elif route == "/api/research-tools":
@@ -1129,6 +1148,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Choose create, complete, or withdraw.")
         if self.path == "/api/skills":
             return {"skill": skills.save(db, self.require_account(db), data)}
+        if self.path == "/api/logs":
+            return activity.create_log(db, self.require_account(db), data)
+        if self.path == "/api/project-issues":
+            return activity.write_issue(db, self.require_account(db), data)
         if self.path == "/api/tasks":
             return tasks.update(db, self.require_account(db), data)
         if self.path == "/api/research-goals":

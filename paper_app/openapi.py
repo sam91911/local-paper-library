@@ -164,7 +164,17 @@ DOCUMENT_CONTEXT = {"tags": ITEM_TAGS,"topic": schema("string", maxLength=120),
 TASK_FIELDS = {"title": schema("string", maxLength=160), "description": schema("string", maxLength=10000),
                "status": enum("open", "in_progress", "closed"),
                "due_on": nullable(schema("string", format="date")),
-               "issue_url": nullable(schema("string", format="uri")), "assignee": nullable(STRING)}
+               "issue_url": nullable(schema("string", format="uri")), "assignee": nullable(STRING),
+               "tags": ITEM_TAGS}
+LOG_FIELDS = {"title": schema("string", maxLength=160), "project_id": nullable(ID), "parent_id": nullable(ID)}
+LOG_RECORD = {**LOG_FIELDS, "id": ID, "root_id": nullable(ID), "root_title": nullable(STRING),
+              "created": STRING, "author": STRING}
+ISSUE_STATUS = enum("open", "closed")
+ISSUE_FIELDS = {"title": schema("string", maxLength=160), "status": ISSUE_STATUS,
+                "assignee": nullable(STRING)}
+ISSUE_RECORD = {**ISSUE_FIELDS, "id": ID, "project_id": ID, "revision": ID, "created": STRING,
+                "updated": STRING, "author": STRING, "assignee_id": nullable(ID)}
+ISSUE_PARAMS = (param("project_id", ID, required=True), param("id", ID), BEFORE)
 
 PROJECT_SUMMARY = obj({"id": ID, "title": STRING, "description": STRING, "revision": ID,
                        "access": enum("owner", "read", "write")})
@@ -621,7 +631,7 @@ PATHS = {
         obj({
             "tasks": array(obj({key: value for key, value in
                                 {**TASK_FIELDS, "id": ID, "revision": ID, "creator": STRING}.items()
-                                if key != "assignee"})),
+                                if key not in ("assignee", "tags")})),
             "mentions": array(MENTION),
             "goals": array(obj({"id": ID, "status": enum("assigned", "in_progress"),
                                 "updated": COUNT, "actions": array(STRING)}, ("id", "status", "updated", "actions"))),
@@ -635,12 +645,37 @@ PATHS = {
     "/api/tasks": {
         "get": operation("List tasks owned by or assigned to the current account, including its agents’ owned tasks",
             obj({"tasks": array(obj({**TASK_FIELDS, "id": ID, "revision": ID, "owner_id": ID,
-                                     "assignee_id": nullable(ID), "creator": STRING, "can_manage": BOOLEAN},
-                                    ("id", "revision", "title", "status")))}, ("tasks",))),
+                                     "assignee_id": nullable(ID), "creator": STRING, "can_manage": BOOLEAN, "tag_keys": array(STRING)},
+                                    ("id", "revision", "title", "status")))}, ("tasks",)),
+            params=(param("q", schema("string", maxLength=160)), param("tag", STRING))),
         "post": operation("Create or update a task", acknowledgement("id", id=ID),
             body=obj({**TASK_FIELDS, "id": ID, "revision": ID}),
             description="Creation requires title. Updates require id and revision. Assignees can update status. "
                         "Use an HTTPS github.com issue URL for issue_url."),
+    },
+    "/api/logs": {
+        "get": operation("List logs or read a log and its direct continuations",
+            obj({"log": obj({**LOG_RECORD, "body": STRING}), "logs": array(obj(LOG_RECORD)),
+                 "next_before": nullable(ID), "can_write": BOOLEAN}, ("logs", "next_before", "can_write")),
+            params=(param("project_id", ID), param("id", ID), BEFORE),
+            description="Without project_id, the scope is the current account’s private logs."),
+        "post": operation("Start a log type or continue a log in the same scope", acknowledgement("id", id=ID),
+            body=obj({**LOG_FIELDS, "body": schema("string", maxLength=50000)}, ("title", "body"))),
+    },
+    "/api/project-issues": {
+        "get": operation("List project issues or read an issue and its comments",
+            obj({"project_title": STRING, "can_write": BOOLEAN, "assignees": array(STRING),
+                 "issues": array(obj(ISSUE_RECORD)), "issue": obj({**ISSUE_RECORD, "body": STRING}),
+                 "comments": array(obj({"id": ID, "author": STRING, "body": STRING, "created": STRING})),
+                 "next_before": nullable(ID)}, ("project_title", "can_write", "next_before")),
+            params=(*ISSUE_PARAMS, param("status", ISSUE_STATUS))),
+        "post": operation("Create, edit, close, reopen, assign, or comment on a project issue",
+            acknowledgement("id", id=ID),
+            body=obj({**ISSUE_FIELDS, "project_id": ID, "id": ID, "revision": ID,
+                      "action": enum("create", "edit", "comment"),
+                      "body": schema("string", maxLength=20000)}, ("project_id",)),
+            description="Requires project write access. Edits require id and current revision. "
+                        "Comments require id and body and have a 10,000-character limit."),
     },
     "/api/documents": {
         "get": operation("List visible documents",

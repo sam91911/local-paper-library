@@ -110,7 +110,7 @@ def connect(path):
 
 
 def initialize(path):
-    from . import agent_goals, agent_schedules, ai_accounts, compute_tasks, git_ssh, git_tokens, projects, human_keys, metadata_sync, passkeys, reviews
+    from . import activity, agent_goals, agent_schedules, ai_accounts, compute_tasks, git_ssh, git_tokens, projects, human_keys, metadata_sync, passkeys, reviews
 
     with connect(path) as db:
         if isinstance(path, storage.PostgreSQL):
@@ -152,6 +152,8 @@ def initialize(path):
         for statement in (*agent_schedules.SCHEMA, *mentions.SCHEMA, *tags.SCHEMA, git_tokens.SCHEMA):
             db.execute(statement)
         projects.initialize(db)
+        for statement in activity.SCHEMA:
+            db.execute(statement)
         metadata_sync.initialize(db)
         document_context.initialize(db)
         for table, name, definition in (
