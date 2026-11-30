@@ -280,7 +280,9 @@ function renderBranch(rows, branch, base, maxCount) {
     const anchor = repositoryLink(actions, label, {branch: name, view}, byId(controlId));
     anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
   }
-  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, status, name))
+  const request = browserRequest;
+  browserButton(actions, "Copy clone", () => copyCloneCommand("projects", current.id, status, name, undefined,
+    () => request === browserRequest))
     .setAttribute("aria-label", `Copy clone command for ${name}`);
 }
 

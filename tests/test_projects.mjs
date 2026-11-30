@@ -413,10 +413,18 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
   });
   assert.equal(new URLSearchParams(location.search).get("view"), "branches");
+  cloneStatus.textContent = "";
+  let rejectRowCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectRowCopy = reject; });
+  const pendingRowCopy = mainActions[2].listeners.click();
   experimentActions[1].listeners.click({preventDefault() {}});
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
   assert.equal(control("project-branch-panel").hidden, true);
   assert.equal(control("project-history-view").focused, true);
+  rejectRowCopy(new Error("Clipboard request failed after leaving Branches"));
+  await pendingRowCopy;
+  assert.equal(cloneStatus.textContent, "");
+  clipboard.writeText = writeText;
 
   await control("project-branches-view").listeners.click();
   rows.children[0].children[3].children[0].children[0].listeners.click({preventDefault() {}});
