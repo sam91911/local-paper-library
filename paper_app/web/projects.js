@@ -49,7 +49,7 @@ function options(field, records, placeholder) {
   for (const {id, title} of records) add(field, "option", title).value = id;
 }
 
-function showProject(project) {
+function showProject(project, {keepSettingsOpen = false} = {}) {
   current = project;
   saveProject.disabled = false;
   ++browserRequest;
@@ -58,7 +58,7 @@ function showProject(project) {
   byId("project-repository-controls").hidden = !project;
   const settings = byId("project-settings-menu");
   settings.hidden = !project;
-  settings.open = false;
+  if (!keepSettingsOpen) settings.open = false;
   byId("project-empty").hidden = Boolean(project);
   picker.value = project?.id || "";
   if (!project) return;
@@ -465,7 +465,7 @@ submit("project-edit", async form => {
     status.textContent = "This project changed. Copy any edits you want to keep, then refresh the project.";
     return;
   }
-  showProject(project);
+  showProject(project, {keepSettingsOpen: true});
   status.textContent = "Project saved.";
   await loadProjectOptions(project.id).catch(() => {
     status.textContent = "Project saved. Refresh to update the project list.";

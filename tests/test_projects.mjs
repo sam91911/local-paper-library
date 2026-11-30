@@ -88,10 +88,13 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(save.disabled, false);
   edit.elements.description.value = "My draft";
   listUnavailable = true;
+  const settings = control("project-settings-menu");
+  settings.open = true;
   submit();
   await settle();
   assert.deepEqual(revisions, [1, 2]);
   assert.equal(control("project-description").textContent, "My draft");
+  assert.equal(settings.open, true);
   assert.match(status.textContent, /^Project saved\. Refresh/);
 });
 
