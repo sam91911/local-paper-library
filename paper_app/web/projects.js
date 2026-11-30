@@ -179,8 +179,8 @@ async function loadBrowser({path = "", commit, offset = 0} = {}) {
   try {
     const result = await api(`project-browser?${params}`);
     if (request !== browserRequest) return;
-    browserResult = result;
-    renderBrowser(result, commit);
+    browserResult = {...result, pinnedCommit: commit ? result.commit : undefined};
+    renderBrowser(browserResult, browserResult.pinnedCommit);
   } catch (error) {
     if (request === browserRequest) browserStatus.textContent = error.message;
   }
@@ -369,8 +369,8 @@ function renderBrowser(result, commit) {
 branchPicker.addEventListener("change", () => navigateBrowser());
 byId("project-tip").addEventListener("click", () => navigateBrowser({view: "files"}));
 function selectBrowserView(view) {
-  const {path, commit, head} = browserResult || {};
-  if (current) navigateBrowser({path, commit: commit !== head ? commit : undefined, view});
+  const {path, pinnedCommit} = browserResult || {};
+  if (current) return navigateBrowser({path, commit: pinnedCommit, view});
 }
 byId("project-code-view").addEventListener("click", () => selectBrowserView("files"));
 byId("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
@@ -378,8 +378,8 @@ byId("project-branches-view").addEventListener("click", () => selectBrowserView(
 branchBase.addEventListener("change", () => navigateBrowser({view: "branches"}));
 function pageHistory(offset) {
   if (browserResult && offset !== null) {
-    const {path, commit, head} = browserResult;
-    navigateBrowser({path, commit: commit !== head ? commit : undefined, offset});
+    const {path, pinnedCommit} = browserResult;
+    return navigateBrowser({path, commit: pinnedCommit, offset});
   }
 }
 previousCommits.addEventListener("click", () => pageHistory(browserResult?.previous_offset ?? null));

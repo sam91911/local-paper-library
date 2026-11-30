@@ -121,7 +121,7 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
       "/api/projects?id=2": {project},
       "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0": {
         kind: "file", branch: "experiment/7", path, commit, head: commit, preview: "text", text: "Review evidence",
-        history: [], previous_offset: null, next_offset: null,
+        history: [], previous_offset: null, next_offset: 30,
       },
       "/api/project-branches?id=2&base=main": {base: "main", branches: [
         {name: "main", tip: "abc", behind: 0, ahead: 0, common_ancestors: ["abc"]},
@@ -132,7 +132,9 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
         {name: "main", tip: "abc", behind: 1, ahead: 0, common_ancestors: ["abc"]},
       ]}};
     const pinnedFile = "/api/project-browser?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&offset=0";
-    const response = url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
+    const pinnedPage = url === pinnedFile.replace("offset=0", "offset=30") + `&commit=${commit}`;
+    const response = pinnedPage ? {...responses[pinnedFile], previous_offset: 0, next_offset: null}
+      : url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
     return {ok: Boolean(response), json: async () => response || {error: "Repository unavailable"}};
   };
   const clipboard = {writeText: async command => copied.push(command)};
@@ -232,6 +234,16 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   const commitsUrl = new URL(commitsLink.href, location.origin);
   assert.equal(commitsUrl.searchParams.get("branch"), "experiment/7");
   assert.equal(commitsUrl.searchParams.get("commit"), commit);
+  await control("project-history-view").listeners.click();
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  assert.equal(new URLSearchParams(location.search).get("view"), "commits");
+  await control("project-history-next").listeners.click();
+  assert.equal(new URLSearchParams(location.search).get("offset"), "30");
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  await control("project-history-previous").listeners.click();
+  await control("project-code-view").listeners.click();
+  assert.equal(new URLSearchParams(location.search).get("view"), null);
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
   await tip.listeners.click();
   assert.equal(new URLSearchParams(location.search).has("commit"), false);
   assert.equal(tip.hidden, true);
