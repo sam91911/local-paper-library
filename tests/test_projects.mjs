@@ -342,6 +342,28 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     `git clone --branch experiment/7 "${ssh}"`,
   ]);
 
+  const cloneStatus = control("project-status");
+  let rejectHttpsCopy;
+  clipboard.writeText = () => new Promise((_, reject) => { rejectHttpsCopy = reject; });
+  const httpsCopy = control("project-copy-clone").listeners.click();
+  clipboard.writeText = writeText;
+  await control("project-copy-ssh-clone").listeners.click();
+  assert.match(cloneStatus.textContent, /^SSH clone command copied/);
+  rejectHttpsCopy(new Error("Earlier HTTPS clipboard request failed"));
+  await httpsCopy;
+  assert.match(cloneStatus.textContent, /^SSH clone command copied/);
+
+  let resolveSshCopy;
+  clipboard.writeText = () => new Promise(resolve => { resolveSshCopy = resolve; });
+  const sshCopy = control("project-copy-ssh-clone").listeners.click();
+  clipboard.writeText = async () => { throw new Error("HTTPS clipboard request failed"); };
+  await control("project-copy-clone").listeners.click();
+  const httpsCommand = 'git clone --branch experiment/7 "https://library.example/git/projects/2.git"';
+  assert.equal(cloneStatus.textContent, httpsCommand);
+  resolveSshCopy();
+  await sshCopy;
+  assert.equal(cloneStatus.textContent, httpsCommand);
+
   let rejectCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
   const pendingCopy = copyPermalink.listeners.click();

@@ -28,12 +28,17 @@ async function api(route, data) {
   return result;
 }
 
+const latestCloneCopy = new WeakMap();
+
 async function copyCloneCommand(kind, id, status, branch = "", sshUrl) {
   const url = sshUrl || `${location.origin}/git/${kind}/${id}.git`;
   const git = kind === "projects" ? "git" : "git --config-env=http.extraHeader=PAPER_GIT_AUTH";
   const command = `${git} clone${branch ? ` --branch ${branch}` : ""} "${url}"`;
+  const attempt = {};
+  latestCloneCopy.set(status, attempt);
   try {
     await navigator.clipboard.writeText(command);
+    if (latestCloneCopy.get(status) !== attempt) return;
     if (sshUrl) {
       status.textContent = "SSH clone command copied. Use the private key matching your registered project Git SSH key.";
       return;
@@ -42,6 +47,6 @@ async function copyCloneCommand(kind, id, status, branch = "", sshUrl) {
       ? "Clone command copied. Enter your username and Git token when prompted."
       : "Clone command copied. Set PAPER_GIT_AUTH to an Authorization header for your Git token or application key.";
   } catch {
-    status.textContent = command;
+    if (latestCloneCopy.get(status) === attempt) status.textContent = command;
   }
 }
