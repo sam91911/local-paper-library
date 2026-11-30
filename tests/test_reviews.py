@@ -48,6 +48,10 @@ class ReviewAPITests(unittest.TestCase):
         path = f"/api/reviews?id={job['id']}"
         self.assertEqual(self.api("/api/reviews", key=self.reviewer)["reviews"], [job])
         self.assertEqual(self.api("/api/reviews", key=self.other_agent)["reviews"], [])
+        self.assertEqual(self.api("/api/unseen", key=self.reviewer)["reviews"], [
+            {"id": job["id"], "kind": "document", "target_id": self.document, "position": 2},
+        ])
+        self.assertEqual(self.api("/api/unseen", key=self.other_agent)["reviews"], [])
         self.api(path, key=self.other_human, status=404)
         payload = {"action": "complete", "id": job["id"], "status": "complete", "response": "Specify the baseline."}
         self.api("/api/reviews", key=self.other_agent, data=payload, status=404)
@@ -57,6 +61,7 @@ class ReviewAPITests(unittest.TestCase):
         self.api("/api/reviews", key=self.reviewer, data={**payload, "response": "Different"}, status=409)
         self.assertEqual(self.api(path, cookie=self.cookie)["review"], saved)
         self.assertEqual(self.api("/api/reviews", key=self.reviewer)["reviews"], [])
+        self.assertEqual(self.api("/api/unseen", key=self.reviewer)["reviews"], [])
         discussion = f"/api/document-comments?document_id={self.document}"
         requester_comments = self.api(discussion, cookie=self.cookie)["comments"]
         self.assertEqual([row["id"] for row in requester_comments], [saved["comment_id"]])

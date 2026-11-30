@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from paper_app import accounts, agent_goals, ai_accounts, backup, library
@@ -27,6 +28,35 @@ class AgentGoalTests(unittest.TestCase):
             ai_accounts.assign_operator(db, "worker", "owner")
             ai_accounts.assign_operator(db, "other", "owner")
             ai_accounts.assign_operator(db, "outsider", "another-owner")
+
+    def test_unseen_filters_tasks_and_paginates_ready_goals(self):
+        route = "/api/unseen"
+        self.api(route, user=None, expected=401)
+        self.api(route, expected=403)
+        mine = self.api("/api/tasks", data={"title": "Assigned", "assignee": "worker"})["id"]
+        note = self.api("/api/tasks", user="worker", data={"title": "Own note"})["id"]
+        self.api("/api/tasks", data={"title": "Closed", "assignee": "worker", "status": "closed"})
+        self.api("/api/tasks", user="worker", data={"title": "Handed off", "assignee": "other"})
+        self.api("/api/tasks", data={"title": "Unassigned by owner"})
+        mention = self.api("/api/documents", data={
+            "title": "Mention", "markdown": "@worker check the baseline", "recipients": ["worker"],
+        })["document_id"]
+        older = self.api(data=self.assignment())["goal"]
+        newer = self.api(data=self.assignment(objective="Check the follow-up"))["goal"]
+        self.api(data=self.assignment(agent="other"))
+        with patch.object(agent_goals, "PAGE_SIZE", 1):
+            result = self.api(route, user="worker")
+            self.assertEqual({task["id"] for task in result["tasks"]}, {mine, note})
+            self.assertEqual([item["id"] for item in result["mentions"]], [mention])
+            self.assertEqual(result["reviews"], [])
+            self.assertEqual(result["goals"], [{
+                "id": newer["id"], "status": "assigned", "actions": ["start"], "updated": newer["updated"],
+            }])
+            self.assertEqual(result["next_before"], newer["id"])
+            next_page = self.api(f"{route}?before={result['next_before']}", user="worker")
+            self.assertEqual({*next_page}, {"goals", "next_before"})
+            self.assertEqual([goal["id"] for goal in next_page["goals"]], [older["id"]])
+            self.assertIsNone(next_page["next_before"])
 
     def test_goal_creation_requires_the_operator_of_every_agent(self):
         self.api(user=None, data=self.assignment(), expected=401)

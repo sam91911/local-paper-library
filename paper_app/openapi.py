@@ -252,6 +252,9 @@ SCHEMAS = {
 
 COMMENTS_PAGE = obj({"comments": array(ref("Comment")), "next_before": nullable(ID)}, ("comments", "next_before"))
 SKILL_DETAIL = obj({"skill": ref("Skill")}, ("skill",))
+MENTION = obj({"kind": enum("comment", "document"), "id": ID, "title": STRING,
+               "author": nullable(STRING), "updated": STRING, "url": STRING, "excerpt": STRING})
+
 REVIEW_KIND = enum("paper", "document", "thread")
 AI_ROLE = enum("local", "cloud")
 PDF_REVIEW_OPTIONS = {"end_page": nullable(ID), "whole_pdf": BOOLEAN, "source_format": enum("pdf", "text")}
@@ -604,6 +607,21 @@ PATHS = {
         response_type="application/pdf")},
     "/api/document-goals": {"get": operation("List goals available to link to a document",
         obj({"goals": array(GOAL_LINK)}, ("goals",)))},
+    "/api/unseen": {"get": operation("List actionable work for the current AI account",
+        obj({
+            "tasks": array(obj({key: value for key, value in
+                                {**TASK_FIELDS, "id": ID, "revision": ID, "creator": STRING}.items()
+                                if key != "assignee"})),
+            "mentions": array(MENTION),
+            "goals": array(obj({"id": ID, "status": enum("assigned", "in_progress"),
+                                "updated": COUNT, "actions": array(STRING)}, ("id", "status", "updated", "actions"))),
+            "next_before": nullable(ID),
+            "reviews": array(obj({"id": ID, "kind": REVIEW_KIND, "target_id": ID,
+                                  "position": nullable(ID), **PDF_REVIEW_OPTIONS},
+                                 ("id", "kind", "target_id", "position"))),
+        }, ("goals", "next_before")), params=(BEFORE,), security=RESEARCH_AUTH,
+        description="Only AI accounts can read this queue. Mentions may repeat; track kind, ID and updated time. "
+                    "Passing next_before as before returns only the next page of ready goals.")},
     "/api/tasks": {
         "get": operation("List tasks owned by or assigned to the current account, including its agents’ owned tasks",
             obj({"tasks": array(obj({**TASK_FIELDS, "id": ID, "revision": ID, "owner_id": ID,
@@ -641,8 +659,7 @@ PATHS = {
     "/api/document": {"get": operation("Read a visible document", obj({"document": ref("Document")}, ("document",)),
         params=(param("id", ID, required=True),))},
     "/api/mentions": {"get": operation("List up to 50 visible mentions of the current account",
-        obj({"mentions": array(obj({"kind": enum("comment", "document"), "id": ID, "title": STRING,
-                                     "author": nullable(STRING), "updated": STRING, "url": STRING, "excerpt": STRING}))},
+        obj({"mentions": array(MENTION)},
             ("mentions",)), security=RESEARCH_AUTH)},
     "/api/document-comments": {"get": operation("Read visible document discussion", COMMENTS_PAGE, params=(DOCUMENT_ID, BEFORE, param("focus", ID)))},
     "/api/paper-comments": {"get": operation("Read visible paper discussion", COMMENTS_PAGE, params=(PAPER_ID, BEFORE, param("focus", ID)))},

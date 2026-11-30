@@ -77,7 +77,7 @@ LOG = logging.getLogger(__name__)
 MEASURED_ROUTES = frozenset({
     "/api/health", "/api/paper-catalog", "/api/paper-detail", "/api/papers",
     "/api/experiments", "/api/experiment-detail", "/api/research-upload", "/api/run-reproductions",
-    "/api/agent-goals", "/api/ai/heartbeat", "/api/reviews",
+    "/api/agent-goals", "/api/ai/heartbeat", "/api/reviews", "/api/unseen",
 })
 
 
@@ -333,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
             self.read_human_invitations()
         elif route == "/api/ai/invitations":
             self.read_ai_invitations(url)
+        elif route == "/api/unseen":
+            self.read_unseen(url)
         elif route == "/api/agent-goals":
             self.read_agent_goals(url)
         elif route == "/api/project-browser":
@@ -692,6 +694,45 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(503, {"status": "unavailable"})
             return
         self.send_json(200, {"status": "ok"})
+
+    def read_unseen(self, url):
+        try:
+            params = parse_qs(url.query, keep_blank_values=True)
+            before = skills.query_id(params["before"][0]) if "before" in params else None
+            with library.connect(self.server.database) as db:
+                storage.begin(db)
+                account = self.require_account(db)
+                if account["role"] not in reviews.AI_ROLES:
+                    raise sharing.AccessDenied
+                ready = agent_goals.read(db, account, before=before, ready_only=True)
+                data = {
+                    "goals": [{key: goal[key] for key in ("id", "status", "updated", "actions")}
+                              for goal in ready["goals"]],
+                    "next_before": ready["next_before"],
+                }
+                if before is None:
+                    data["tasks"] = [
+                        {key: task[key] for key in ("id", "revision", "title", "description", "status",
+                                                    "creator", "due_on", "issue_url")}
+                        for task in tasks.read(db, account, actionable=True)["tasks"]
+                    ]
+                    data.update(mentions.inbox(db, account))
+                    data["reviews"] = [
+                        {key: review[key] for key in ("id", "kind", "target_id", "position",
+                                                      "source_format", "end_page", "whole_pdf")
+                         if key in review}
+                        for review in reviews.read(db, account)["reviews"]
+                    ]
+            self.send_json(200, data)
+        except accounts.SignInRequired:
+            self.send_json(401, {"error": "Sign in to continue."})
+        except sharing.AccessDenied:
+            self.send_json(403, {"error": "The unseen queue is available to AI accounts."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except storage.ERRORS as error:
+            LOG.error("Unseen queue read failed (%s)", type(error).__name__)
+            self.send_json(500, {"error": "Could not read the unseen queue."})
 
     def read_agent_goals(self, url):
         try:

@@ -23,13 +23,15 @@ CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_id);
 STATUSES = ("open", "in_progress", "closed")
 
 
-def read(db, account):
+def read(db, account, *, actionable=False):
     owner = sharing.owner_sql("t.owner_id")
+    scope = ("t.status<>'closed' AND (t.assignee_id=:viewer OR (t.assignee_id IS NULL AND t.owner_id=:viewer))"
+             if actionable else f"{owner} OR t.assignee_id=:viewer")
     return {"tasks": [dict(row, can_manage=bool(row["can_manage"])) for row in db.execute(f"""
         SELECT t.*, o.username AS creator, a.username AS assignee, {owner} AS can_manage
         FROM tasks t JOIN accounts o ON o.id=t.owner_id
         LEFT JOIN accounts a ON a.id=t.assignee_id
-        WHERE {owner} OR t.assignee_id=:viewer
+        WHERE {scope}
         ORDER BY CASE WHEN t.status='closed' THEN 1 ELSE 0 END,
                  CASE WHEN t.due_on IS NULL THEN 1 ELSE 0 END, t.due_on, t.id DESC
     """, sharing.viewer_params(account))]}
