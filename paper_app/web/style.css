@@ -914,11 +914,6 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 #project-files button, #project-history button { text-align: start; overflow-wrap: anywhere; }
 
 .repository-toolbar, .repository-revision { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
-.repository-toolbar { padding-block: .65rem; border-bottom: 1px solid var(--field-line); }
-.repository-toolbar label { display: flex; gap: .45rem; align-items: center; }
-.repository-views { display: flex; gap: .3rem; }
-.repository-views [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.repository-clone { margin-inline-start: auto; }
 .repository-panel { margin-block: .65rem 1rem; border: 1px solid var(--field-line); border-radius: .55rem; overflow: hidden; }
 .repository-panel > :not(table) { margin-inline: .85rem; }
 .repository-byline { padding-block: .6rem; overflow-wrap: anywhere; }
@@ -997,7 +992,7 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .detail-topbar .filters { align-items: end; gap: .5rem; margin: 0; }
 .detail-topbar .inline-check { align-self: center; }
 .detail-topbar > details,
-.detail-topbar .repository-toolbar > details {
+.repository-clone {
   margin: 0;
   padding: .33rem .55rem;
   border: 1px solid var(--line);
@@ -1005,10 +1000,36 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
   background: var(--surface);
 }
 .detail-topbar .toolbar-menu[open] { flex-basis: 100%; }
-.detail-topbar:has(.repository-clone[open]) .repository-toolbar { flex-basis: 100%; }
-.project-topbar .repository-toolbar { padding: 0; border: 0; margin-inline-start: auto; }
-.project-topbar .repository-clone { margin-inline-start: 0; }
-.project-picker { display: flex; gap: .5rem; align-items: end; min-width: 0; }
+.project-picker { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; min-width: 0; }
+.project-overview {
+  margin-block-end: .85rem;
+  padding: clamp(.8rem, 2vw, 1.4rem);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.project-overview h2 { margin: 0; }
+.project-overview .goal-brief-text { margin: .35rem 0 0; color: var(--muted); }
+.project-overview .goal-brief-text:empty { display: none; }
+.repository-toolbar {
+  margin-block-start: .9rem;
+  padding-block-start: .8rem;
+  border-top: 1px solid var(--line);
+}
+.repository-toolbar label { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; min-width: 0; }
+.repository-toolbar select { width: clamp(8rem, 22vw, 18rem); max-width: 100%; }
+.repository-views { display: flex; flex-wrap: wrap; gap: .3rem; }
+.repository-views button { margin: 0; }
+.repository-views [aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+.repository-clone { margin-inline-start: auto; }
+.repository-clone[open] { flex: 1 1 100%; margin-inline-start: 0; }
+.repository-clone input { min-width: 0; max-width: 100%; }
 #project-detail { padding: clamp(.65rem, 1.4vw, 1rem); }
 #project-browser { padding: 0; margin-block: .75rem 1rem; border: 0; box-shadow: none; }
 

@@ -13,7 +13,7 @@
   <p id="project-status" role="status"></p>
   <p id="project-sign-in" hidden><a href="/account">Sign in to manage projects</a>.</p>
   <section id="project-workspace" hidden>
-    <div class="detail-topbar project-topbar" aria-label="Project controls">
+    <div class="detail-topbar" aria-label="Project controls">
     <form id="project-picker" class="project-picker">
       <label>Project <select name="project"></select></label>
       <button type="button" id="project-refresh" class="secondary">Refresh</button>
@@ -66,8 +66,14 @@
         <button id="project-delete" type="button">Delete project</button>
       </details>
     </details>
+    </div>
+    <p id="project-empty" class="empty-record">Choose a project to browse its files and commits.</p>
+    <section id="project-detail" class="focus-detail" hidden>
+      <header class="project-overview">
+        <h2 id="project-title"></h2>
+        <p id="project-description" class="goal-brief-text"></p>
         <div id="project-repository-controls" class="repository-toolbar" hidden>
-          <div class="repository-views" aria-label="Repository views">
+          <div class="repository-views" role="group" aria-label="Repository views">
             <button id="project-code-view" type="button" class="secondary" aria-pressed="true">Files</button>
             <button id="project-history-view" type="button" class="secondary" aria-pressed="false">Commits</button>
             <button id="project-branches-view" type="button" class="secondary" aria-pressed="false">Branches</button>
@@ -86,11 +92,7 @@
             <p id="project-ssh-unavailable" hidden>SSH cloning requires a Git SSH listener configured by your administrator.</p>
           </details>
         </div>
-    </div>
-    <p id="project-empty" class="empty-record">Choose a project to browse its files and commits.</p>
-    <section id="project-detail" class="focus-detail" hidden>
-      <h2 id="project-title"></h2>
-      <p id="project-description" class="goal-brief-text"></p>
+      </header>
       <details id="project-merge-panel" hidden>
         <summary>Request a branch merge</summary>
         <form id="project-merge" class="experiment-form">
