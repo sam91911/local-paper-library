@@ -109,9 +109,10 @@ def database_error(error, driver):
 
 
 class PostgreSQLConnection:
-    def __init__(self, connection, driver):
+    def __init__(self, connection, driver, target):
         self.connection = connection
         self.driver = driver
+        self.target = target
 
     def execute(self, sql, params=None):
         try:
@@ -135,7 +136,7 @@ def connect_postgres(target):
         raise PostgreSQLError("Install the postgres extra to use PostgreSQL.") from None
     try:
         with psycopg.connect(target.url, cursor_factory=psycopg.ClientCursor, row_factory=row_factory) as connection:
-            yield PostgreSQLConnection(connection, psycopg)
+            yield PostgreSQLConnection(connection, psycopg, target)
     except psycopg.Error as error:
         raise database_error(error, psycopg) from None
 

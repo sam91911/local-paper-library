@@ -15,6 +15,10 @@ python3 -m paper_app.backup create ./papers.sqlite3 ./backup
 python3 -m paper_app.backup restore ./backup ./restored.sqlite3
 ```
 
+## Project repository cache
+
+Project browsing keeps up to eight indexed Git packs on disk. The cache defaults to a `.project-cache` directory alongside the SQLite database or PostgreSQL PDF directory. Set `PAPER_PROJECT_CACHE_DIR` to an absolute directory dedicated to this library if the default location is unsuitable. Keep it within the service account's private state directory. The server can rebuild the cache from the database, so backups can omit it.
+
 ## PostgreSQL
 
 Create a dedicated PostgreSQL 16 UTF-8 database owned by the app's database role. The app installs `citext` and applies schema migrations at startup. Artifacts live in the database, and managed PDFs live in `PAPER_PDF_DIR`. In this mode, omit the SQLite path from launcher commands.

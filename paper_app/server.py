@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import database as storage
-from . import git_repos, git_tokens, mentions, project_browser, projects, supervisor, tags
+from . import git_repos, git_tokens, mentions, project_browser, project_cache, projects, supervisor, tags
 from . import passkeys
 from . import agent_schedules, compute_tasks
 from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
@@ -1006,6 +1006,8 @@ class Handler(BaseHTTPRequestHandler):
             with library.connect(self.server.database) as db:
                 storage.begin(db, write=True)
                 result = self.update(db, data)
+            if self.path == "/api/projects" and "deleted_project_id" in result:
+                project_cache.invalidate(self.server.database, result["deleted_project_id"])
             self.send_json(200, {"ok": True, **(result or {})})
         except accounts.SignInRequired:
             self.send_json(401, {"error": "Sign in to continue."})

@@ -5,12 +5,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
-from paper_app import accounts, experiments, git_push, git_repos, library, projects
+from paper_app import accounts, experiments, git_push, git_repos, library, project_browser, project_cache, projects
 from paper_app.server import Handler, git_ssh_origin
 from test_skill_api import request
 
@@ -213,6 +214,73 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&branch=baseline&commit={head}", expected=404)
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
+
+    @unittest.skipUnless(project_cache.fcntl, "File locking is required")
+    def test_project_repository_cache_builds_once_for_concurrent_readers_and_refreshes(self):
+        project_id = self.project["id"]
+        owner = {"id": 1, "role": "user"}
+        route = f"/api/project-browser?id={project_id}"
+        initial = push_initial_project_commit(self.database, project_id, owner)
+        indexed = []
+        run = git_repos.Repository.run
+
+        def track_index(repo, *args, **kwargs):
+            if args[:1] == ("index-pack",):
+                indexed.append(repo.path)
+            return run(repo, *args, **kwargs)
+
+        with patch.object(git_repos.Repository, "run", track_index):
+            with ThreadPoolExecutor(max_workers=4) as workers:
+                responses = list(workers.map(self.api, [route] * 4))
+            self.assertTrue(all(item["commit"] == initial for item in responses))
+            self.assertEqual(len(indexed), 1)
+
+        root = project_cache.directory(self.database)
+        old_entry, = project_cache.entries(root)
+        with tempfile.TemporaryDirectory() as directory:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            with library.connect(self.database) as db:
+                project = projects.scope(db, owner, project_id)
+                git_repos.prepare(repo, db, owner, "projects", project_id, project, False)
+            repo.import_history(ref, [("Agent", "2026-01-02 00:00:00", "Second commit",
+                                      {"new.txt": b"Updated"})], initial)
+            head = repo.head(ref)
+            with library.connect(self.database) as db, project_browser.project_repository(db, project_id) as reader:
+                git_repos.accept_update(repo, self.database, lambda db: owner, "projects", project_id, project["git_revision"],
+                                       None, initial, head, 0, ref=ref)
+                self.assertEqual(reader.output("cat-file", "blob", f"{initial}:baseline.txt"), b"Baseline")
+                self.assertTrue(old_entry.exists())
+            self.assertFalse(old_entry.exists())
+            self.assertEqual(self.api(route)["commit"], head)
+
+        project = self.api(self.project_route)["project"]
+        self.api("/api/projects", {"action": "delete", "id": project_id,
+                                  "revision": project["revision"], "git_revision": project["git_revision"]})
+        self.assertEqual(project_cache.entries(root), [])
+
+    @unittest.skipUnless(project_cache.fcntl, "File locking is required")
+    def test_project_repository_cache_evicts_least_recently_used_and_can_fall_back(self):
+        owner = {"id": 1, "role": "user"}
+        ids = [self.project["id"]]
+        for title in ("Other project", "Third project"):
+            project = self.api("/api/projects", {"action": "create", "title": title})["project"]
+            ids.append(project["id"])
+        root = project_cache.directory(self.database)
+        for project_id in ids:
+            push_initial_project_commit(self.database, project_id, owner)
+
+        with patch.object(project_cache, "MAX_ENTRIES", 2):
+            for project_id in (ids[0], ids[1], ids[0], ids[2]):
+                self.api(f"/api/project-browser?id={project_id}")
+        self.assertEqual({int(path.name.split("-")[0]) for path in project_cache.entries(root)},
+                         {ids[0], ids[2]})
+
+        unavailable = self.root / "cache-is-a-file"
+        unavailable.touch()
+        with patch.dict(os.environ, {"PAPER_PROJECT_CACHE_DIR": str(unavailable)}):
+            result = self.api(f"/api/project-browser?id={ids[0]}")
+        self.assertEqual(result["entries"], [{"kind": "file", "name": "baseline.txt"}])
 
     def test_commit_issue_references_stay_within_the_project(self):
         project_id = self.project["id"]

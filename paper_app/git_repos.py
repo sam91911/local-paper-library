@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
-from . import accounts, database, experiments, git_push, git_tokens, library, projects, sharing
+from . import accounts, database, experiments, git_push, git_tokens, library, project_cache, projects, sharing
 
 ROUTE = re.compile(r"/git/(documents|experiments|projects)/([1-9][0-9]{0,18})\.git/(info/refs|git-upload-pack|git-receive-pack)")
 REQUEST_MAX = 1024 * 1024
@@ -249,6 +249,7 @@ def accept_update(repo, target, authenticate, kind, resource, revision, state, o
             library.require_upload_space(db, storage_limit, max(0, len(packed) - previous_bytes))
             db.execute("UPDATE projects SET refs=?,pack=?,git_revision=git_revision+1 WHERE id=?",
                        (json.dumps(refs), packed, resource))
+        project_cache.invalidate(target, resource, packed)
         return
 
     documents = git_push.updates(repo, old, new, kind, resource)

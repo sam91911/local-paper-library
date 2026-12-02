@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from . import git_repos, projects
+from . import git_repos, project_cache, projects
 
 PAGE_SIZE = 25
 PREVIEW_BYTES = 128 * 1024
@@ -21,11 +21,21 @@ def project_repository(db, project_id):
     executable = shutil.which("git")
     if not executable:
         raise RuntimeError("Git is unavailable on this server.")
-    pack = db.execute("SELECT pack FROM projects WHERE id=?", (project_id,)).fetchone()[0]
-    with TemporaryDirectory(prefix="paper-project-view-") as directory:
+    pack = bytes(db.execute("SELECT pack FROM projects WHERE id=?", (project_id,)).fetchone()[0])
+
+    def build(directory):
         repo = git_repos.Repository(executable, directory, None)
-        repo.run("index-pack", "--stdin", input=bytes(pack))
-        yield repo
+        repo.run("index-pack", "--stdin", input=pack)
+        return repo
+
+    with project_cache.checkout(project_cache.for_connection(db), project_id, pack, build) as directory:
+        if directory is not None:
+            repo = git_repos.Repository(executable, directory, None, initialize=False)
+            repo.env["GIT_OPTIONAL_LOCKS"] = "0"
+            yield repo
+        else:
+            with TemporaryDirectory(prefix="paper-project-view-") as temporary:
+                yield build(temporary)
 
 
 def resolve_revision(refs, branch, commit):
