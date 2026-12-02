@@ -434,19 +434,21 @@ function pageHistory(offset) {
 previousCommits.addEventListener("click", () => pageHistory(browserResult?.previous_offset ?? null));
 nextCommits.addEventListener("click", () => pageHistory(browserResult?.next_offset ?? null));
 
-async function selectProject(id, {fromHistory = false} = {}) {
-  const historyLookupSuperseded = () => fromHistory && pendingProjectHistory &&
-    new URLSearchParams(location.search).get("id") !== id;
+async function selectProject(id) {
+  const selectionSuperseded = () => pendingProjectHistory &&
+    (new URLSearchParams(location.search).get("id") || "") !== String(id || "");
   let project;
   if (id) {
     try {
       ({project} = await api(`projects?id=${id}`));
     } catch (error) {
-      if (historyLookupSuperseded()) return;
-      throw error;
+      if (!selectionSuperseded()) throw error;
     }
   }
-  if (historyLookupSuperseded()) return;
+  if (selectionSuperseded()) {
+    picker.value = current?.id || "";
+    return;
+  }
   const locationId = new URLSearchParams(location.search).get("id") || "";
   showProject(project);
   if (!pendingProjectHistory && locationId !== String(project?.id || "")) {
@@ -573,7 +575,7 @@ function restoreProjectHistory() {
   }
   const id = new URLSearchParams(location.search).get("id");
   if (current && String(current.id) === id) return restoreRepositoryLocation(current);
-  return run(() => selectProject(id, {fromHistory: true}));
+  return run(() => selectProject(id));
 }
 
 window.addEventListener("popstate", restoreProjectHistory);

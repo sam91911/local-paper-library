@@ -247,6 +247,18 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(edit.elements.description.value, "Draft kept after going Forward");
   assert.equal(settings.open, true);
 
+  pendingOtherProject = new Promise(resolve => { finishOtherProject = resolve; });
+  picker.value = "3";
+  const selectingOtherProject = picker.listeners.change();
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  finishOtherProject();
+  await selectingOtherProject;
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+  assert.equal(settings.open, true);
+  assert.equal(control("project-history-panel").hidden, false);
+
   let failOtherProject;
   pendingOtherProject = new Promise((_, reject) => { failOtherProject = reject; });
   location.search = "?id=3";
