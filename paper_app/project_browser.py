@@ -148,6 +148,14 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0):
     with project_repository(db, project_id) as repo:
         require_reachable(repo, head, revision)
         contents = read_path(repo, revision, path)
+        if contents["kind"] == "directory":
+            priority = ("readme.md", "readme.markdown", "readme.txt", "readme")
+            candidates = {entry["name"].lower(): entry["name"] for entry in reversed(contents["entries"])
+                          if entry["kind"] == "file" and entry["name"].lower() in priority}
+            name = next((candidates[key] for key in priority if key in candidates), None)
+            if name is not None:
+                readme = "/".join(filter(None, (path, name)))
+                contents["readme"] = {"path": readme, **read_path(repo, revision, readme)}
         history = repo.output("log", "-z", "--format=%H%x00%an%x00%aI%x00%s",
                               f"--skip={offset}", f"--max-count={PAGE_SIZE + 1}", head, "--")
         fields = history.decode("utf-8", "replace").split("\x00")[:-1]
@@ -233,3 +241,32 @@ def read_path(repo, revision, path):
         except UnicodeDecodeError:
             pass
     return {**result, "preview": "binary"}
+
+
+def read_image(db, account, project_id, *, branch, commit, path):
+    refs = json.loads(projects.scope(db, account, project_id)["refs"])
+    if commit is None or not path:
+        raise ValueError("Choose an image at a specific commit.")
+    _, head, revision = resolve_revision(refs, branch, commit)
+    validate_path(path)
+    with project_repository(db, project_id) as repo:
+        require_reachable(repo, head, revision)
+        try:
+            entry = repo.output("--literal-pathspecs", "ls-tree", "-z", revision, "--", path)
+            metadata, name = entry.rstrip(b"\0").split(b"\t", 1)
+            mode, kind, oid = metadata.split()
+            if name != path.encode() or kind != b"blob" or mode not in (b"100644", b"100755"):
+                raise LookupError("Image unavailable.")
+            if int(repo.output("cat-file", "-s", oid)) > PREVIEW_BYTES:
+                raise LookupError("Image exceeds the preview limit.")
+            raw = repo.output("cat-file", "blob", oid)
+        except (subprocess.CalledProcessError, ValueError):
+            raise LookupError("Image unavailable.") from None
+    signatures = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
+                  (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
+    for signature, media_type in signatures:
+        if raw.startswith(signature):
+            return media_type, raw
+    if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        return "image/webp", raw
+    raise LookupError("Unsupported repository image.")

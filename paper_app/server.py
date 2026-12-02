@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
             self.read_unseen(url)
         elif route == "/api/agent-goals":
             self.read_agent_goals(url)
-        elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff"):
+        elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff", "/api/project-image"):
             try:
                 params = parse_qs(url.query, keep_blank_values=True)
                 project_id = skills.query_id(params.get("id", [""])[0])
@@ -361,12 +361,20 @@ class Handler(BaseHTTPRequestHandler):
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             commit=params.get("commit", [None])[0], base=params.get("base", [None])[0],
                         )
+                    elif route == "/api/project-image":
+                        media_type, image = project_browser.read_image(
+                            db, account, project_id, branch=params.get("branch", [""])[0],
+                            commit=params.get("commit", [None])[0], path=params.get("path", [""])[0],
+                        )
                     else:
                         result = project_browser.read(
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
                         )
-                self.send_json(200, result)
+                if route == "/api/project-image":
+                    self.send_data(200, image, media_type)
+                else:
+                    self.send_json(200, result)
             except accounts.SignInRequired:
                 self.send_json(401, {"error": "Sign in to browse a project."})
             except (sharing.AccessDenied, LookupError):

@@ -358,6 +358,38 @@ function renderBranch(rows, branch, base, maxCount) {
     .setAttribute("aria-label", `Copy clone command for ${name}`);
 }
 
+function repositoryMarkdownTarget(result, raw, image) {
+  const href = raw.replace(/^<|>$/g, "").replace(/\\([()])/g, "$1");
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)|[\\\x00-\x20\x7f]/i.test(href)) return null;
+  try {
+    const directory = result.path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+    const url = new URL(href, `https://repository.invalid/${directory ? directory + "/" : ""}`);
+    if (/%2f|%5c/i.test(url.pathname)) return null;
+    const path = decodeURIComponent(url.pathname.slice(1)).replace(/\/$/, "");
+    if (!image) return browserUrl({path, commit: result.commit, branch: result.branch, view: "files"}) + url.hash;
+    if (!path) return null;
+    return `/api/project-image?${new URLSearchParams({id: current.id, branch: result.branch, commit: result.commit, path})}`;
+  } catch {
+    return null;
+  }
+}
+
+function renderReadme(preview, result, focusTarget) {
+  const readme = result.readme;
+  preview.hidden = false;
+  preview.replaceChildren();
+  add(preview, "h4", readme.path.split("/").at(-1));
+  if (readme.preview !== "text") {
+    repositoryLink(preview, "Open README", {path: readme.path, commit: result.commit}, focusTarget);
+  } else if (/\.(?:md|markdown)$/i.test(readme.path)) {
+    renderMarkdownBlocks(add(preview, "div"), readme.text, (parent, text) =>
+      appendMarkdownInline(parent, text, undefined, true,
+        (href, image) => repositoryMarkdownTarget(result, href, image)));
+  } else {
+    add(preview, "pre", readme.text);
+  }
+}
+
 function renderBrowser(result, commit) {
   if (result.kind === "empty") {
     browserStatus.textContent = "This repository is empty. Push your first commit to populate the project.";
@@ -442,6 +474,7 @@ function renderBrowser(result, commit) {
       else repositoryLink(name, entry.name, {path: [...segments, entry.name].join("/"), commit}, filesControl);
       add(row, "td", {directory: "Directory", file: "File", other: "Other"}[entry.kind]);
     }
+    if (result.readme) renderReadme(byId("project-preview"), result, filesControl);
   } else {
     const preview = byId("project-preview");
     preview.hidden = false;

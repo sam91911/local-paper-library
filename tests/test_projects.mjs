@@ -732,3 +732,16 @@ test("diff previews render keyboard-operable disclosures and literal patch text"
   assert.equal(details.children[1].children[0].text, "+<script>\n");
   assert.equal(details.children[1].children[0].style, "project-diff-add");
 });
+
+test("README targets resolve against the displayed directory and pinned commit", () => {
+  const render = source.slice(source.indexOf("function repositoryMarkdownTarget"), source.indexOf("function renderReadme"));
+  const context = {URL, URLSearchParams, current: {id: 2},
+    browserUrl: fields => `/projects?${new URLSearchParams(fields)}`};
+  vm.runInNewContext(render, context);
+  const view = {path: "docs/guide", branch: "topic", commit: "abcd"};
+  assert.equal(context.repositoryMarkdownTarget(view, "../intro.md#start", false),
+    "/projects?path=docs%2Fintro.md&commit=abcd&branch=topic&view=files#start");
+  assert.equal(context.repositoryMarkdownTarget(view, "images/overview.png", true),
+    "/api/project-image?id=2&branch=topic&commit=abcd&path=docs%2Fguide%2Fimages%2Foverview.png");
+  assert.equal(context.repositoryMarkdownTarget(view, "https://example.org/image.png", true), null);
+});

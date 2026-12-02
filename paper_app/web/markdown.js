@@ -112,7 +112,7 @@ function markdownHref(raw) {
   }
 }
 
-function appendMarkdownInline(parent, line, onLink, allowLinks = true) {
+function appendMarkdownInline(parent, line, onLink, allowLinks = true, repositoryTarget) {
   let offset = 0;
   for (const match of line.matchAll(markdownInlineToken)) {
     if (match.index > offset) parent.append(line.slice(offset, match.index));
@@ -123,19 +123,25 @@ function appendMarkdownInline(parent, line, onLink, allowLinks = true) {
       const content = code.startsWith(" ") && code.endsWith(" ") && code.trim() ? code.slice(1, -1) : code;
       add(parent, "code", content);
     } else if (href !== undefined) {
-      const target = allowLinks && !image ? markdownHref(href) : null;
+      const repositoryUrl = allowLinks ? repositoryTarget?.(href, Boolean(image)) : null;
+      const target = allowLinks && !image ? repositoryUrl || markdownHref(href) : null;
       if (target) {
         const link = add(parent, "a");
         appendMarkdownInline(link, label, onLink, false);
         link.href = target;
         onLink?.(link, target);
+      } else if (image && repositoryUrl) {
+        const picture = add(parent, "img");
+        picture.alt = label;
+        picture.loading = "lazy";
+        picture.src = repositoryUrl;
       } else {
         parent.append(match[0]);
       }
     } else {
       const strongText = bold ?? boldUnderscore;
       appendMarkdownInline(add(parent, strongText === undefined ? "em" : "strong"),
-        strongText ?? italic ?? italicUnderscore, onLink, allowLinks);
+        strongText ?? italic ?? italicUnderscore, onLink, allowLinks, repositoryTarget);
     }
     offset = match.index + match[0].length;
   }

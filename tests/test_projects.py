@@ -214,6 +214,31 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
 
+    def test_directory_readme_is_preferred_pinned_and_bounded(self):
+        project_id = self.project["id"]
+        files = {"rEaDmE.md": b"# Earlier", "README.txt": b"Lower priority",
+                 "docs/README": b"\x00" * (128 * 1024 + 1),
+                 "docs/chart.png": b"\x89PNG\r\n\x1a\nexample"}
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, [("Agent", "2026-01-01 00:00:00", "Readme", files)])
+            initial = repo.head(ref)
+            repo.import_history(ref, [("Agent", "2026-01-01 00:00:01", "Update", {**files, "rEaDmE.md": b"# Later"})],
+                                initial)
+            tip = repo.head(ref)
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": tip}), git_push.pack_refs(repo, tip), project_id))
+        route = f"/api/project-browser?id={project_id}"
+        self.assertEqual(self.api(route)["readme"]["text"], "# Later")
+        readme = self.api(f"{route}&commit={initial}")["readme"]
+        self.assertEqual((readme["path"], readme["text"]), ("rEaDmE.md", "# Earlier"))
+        readme = self.api(f"{route}&path=docs")["readme"]
+        self.assertEqual((readme["path"], readme["preview"], readme["text"]), ("docs/README", "too_large", None))
+        image = f"/api/project-image?id={project_id}&path=docs/chart.png&commit={initial}"
+        self.api(image, user="reader", expected=404)
+        self.api(image.replace("chart.png", "README"), expected=404)
+
     def test_diff_reports_changes_and_uses_project_access(self):
         project_id = self.project["id"]
         initial_files = {"edit.txt": b"before\n", "delete.txt": b"deleted\n", "old.txt": b"identical\n"}
