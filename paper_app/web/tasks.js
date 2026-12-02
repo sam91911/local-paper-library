@@ -62,6 +62,28 @@ function renderTasks() {
     edit.addEventListener("click", () => {
       if (!savingTask) openTaskEditor(task);
     });
+    if (task.can_manage) {
+      const remove = taskPart(header, "button", "Delete");
+      remove.className = "secondary";
+      remove.setAttribute("aria-label", `Delete task #${task.id}`);
+      remove.addEventListener("click", async () => {
+        if (savingTask || !window.confirm(`Delete task “${task.title}”?`)) return;
+        savingTask = true;
+        remove.disabled = true;
+        try {
+          await api("tasks", {action: "delete", id: task.id, revision: task.revision});
+          if (editingTask?.id === task.id) taskForm.hidden = true;
+          taskItems = taskItems.filter(item => item.id !== task.id);
+          renderTasks();
+          taskStatus.textContent = "Task deleted.";
+        } catch (error) {
+          taskStatus.textContent = error.message;
+        } finally {
+          savingTask = false;
+          remove.disabled = false;
+        }
+      });
+    }
     taskPart(row, "p", `${taskStatusLabels[task.status]} · Created by ${task.creator} · ${task.assignee || "Unassigned"}`);
     if (task.tags?.length) taskPart(row, "p", task.tags.join(" · "));
     if (task.due_on) {

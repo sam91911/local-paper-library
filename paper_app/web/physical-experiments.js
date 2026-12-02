@@ -40,8 +40,14 @@ async function updateExecution(proposal, action, fields = {}) {
   busy = true;
   try {
     await api("physical-proposals", {action, id: proposal.id, revision: proposal.revision, ...fields});
+    if (action === "delete" && selected?.id === proposal.id) {
+      editProposal();
+      form.hidden = true;
+    }
     await loadProposals(proposal.id);
-    status.textContent = action === "claim" ? "Physical experiment claimed." : "Measurement data submitted.";
+    status.textContent = {
+      claim: "Physical experiment claimed.", submit_results: "Measurement data submitted.", delete: "Proposal deleted.",
+    }[action];
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -89,6 +95,16 @@ async function loadProposals(openId) {
       resultForm.addEventListener("submit", event => {
         event.preventDefault();
         updateExecution(proposal, "submit_results", {results: input.value});
+      });
+    }
+    if (proposal.can_delete) {
+      const remove = add(detail, "button", "Delete proposal");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.addEventListener("click", () => {
+        if (!busy && window.confirm(`Delete proposal “${proposal.title}” and any measurement data?`)) {
+          void updateExecution(proposal, "delete");
+        }
       });
     }
     if (proposal.editable) {

@@ -168,7 +168,7 @@ TASK_FIELDS = {"title": schema("string", maxLength=160), "description": schema("
                "tags": ITEM_TAGS}
 LOG_FIELDS = {"title": schema("string", maxLength=160), "project_id": nullable(ID), "parent_id": nullable(ID)}
 LOG_RECORD = {**LOG_FIELDS, "id": ID, "root_id": nullable(ID), "root_title": nullable(STRING),
-              "created": STRING, "author": STRING}
+              "parent_deleted": COUNT, "created": STRING, "author": STRING}
 ISSUE_STATUS = enum("open", "closed")
 ISSUE_FIELDS = {"title": schema("string", maxLength=160), "status": ISSUE_STATUS,
                 "assignee": nullable(STRING)}
@@ -185,7 +185,7 @@ PROJECT_DETAIL = obj({"project": obj({**PROJECT_SUMMARY["properties"], "git_path
 PHYSICAL_PLAN = {key: STRING for key in ("procedure", "equipment", "procurement", "estimated_cost",
                                          "duration", "measurement", "expected_data")}
 PHYSICAL_LIST = obj({"proposals": array(obj({"id": ID, "title": STRING, "project_id": nullable(ID),
-                      "revision": ID, "editable": BOOLEAN, "status": enum("proposed", "claimed", "completed"),
+                      "revision": ID, "editable": BOOLEAN, "can_delete": BOOLEAN, "status": enum("proposed", "claimed", "completed"),
                       "can_claim": BOOLEAN, "can_submit_results": BOOLEAN,
                       "claimed_by": nullable(STRING), "results": nullable(STRING), **PHYSICAL_PLAN}))})
 GIT_TOKEN_KIND = enum("projects", "experiments", "documents")
@@ -360,12 +360,12 @@ PATHS = {
     "/api/physical-proposals": {
         "get": operation("Read physical experiment proposals", PHYSICAL_LIST,
                          params=(param("id", ID),), security=RESEARCH_AUTH),
-        "post": operation("Create, revise, claim, or submit results for a physical experiment proposal",
+        "post": operation("Create, revise, claim, submit results for, or delete a physical experiment proposal",
             acknowledgement("proposals", **PHYSICAL_LIST["properties"]),
             body={"oneOf": [
                 obj({"id": ID, "revision": ID, "project_id": nullable(ID), "title": STRING, **PHYSICAL_PLAN},
                     ("title", *PHYSICAL_PLAN)),
-                obj({"action": enum("claim"), "id": ID, "revision": ID}, ("action", "id", "revision")),
+                obj({"action": enum("claim", "delete"), "id": ID, "revision": ID}, ("action", "id", "revision")),
                 obj({"action": enum("submit_results"), "id": ID, "revision": ID, "results": STRING},
                     ("action", "id", "revision", "results")),
             ]}, security=RESEARCH_AUTH),
@@ -667,33 +667,36 @@ PATHS = {
                                      "assignee_id": nullable(ID), "creator": STRING, "can_manage": BOOLEAN, "tag_keys": array(STRING)},
                                     ("id", "revision", "title", "status")))}, ("tasks",)),
             params=(param("q", schema("string", maxLength=160)), param("tag", STRING))),
-        "post": operation("Create or update a task", acknowledgement("id", id=ID),
-            body=obj({**TASK_FIELDS, "id": ID, "revision": ID}),
+        "post": operation("Create, update, or delete a task", acknowledgement("id", id=ID),
+            body=obj({**TASK_FIELDS, "id": ID, "revision": ID, "action": enum("delete")}),
             description="Creation requires title. Updates require id and revision. Assignees can update status. "
-                        "Use an HTTPS github.com issue URL for issue_url."),
+                        "Deletion requires ownership, id and current revision. Use an HTTPS github.com issue URL for issue_url."),
     },
     "/api/logs": {
         "get": operation("List logs or read a log and its direct continuations",
-            obj({"log": obj({**LOG_RECORD, "body": STRING}), "logs": array(obj(LOG_RECORD)),
+            obj({"log": obj({**LOG_RECORD, "body": STRING, "can_delete": BOOLEAN}), "logs": array(obj(LOG_RECORD)),
                  "next_before": nullable(ID), "can_write": BOOLEAN}, ("logs", "next_before", "can_write")),
             params=(param("project_id", ID), param("id", ID), BEFORE),
             description="Without project_id, the scope is the current account’s private logs."),
-        "post": operation("Start a log type or continue a log in the same scope", acknowledgement("id", id=ID),
-            body=obj({**LOG_FIELDS, "body": schema("string", maxLength=50000)}, ("title", "body"))),
+        "post": operation("Start, continue, or delete a log in the same scope", acknowledgement("id", id=ID),
+            body={"oneOf": [obj({**LOG_FIELDS, "body": schema("string", maxLength=50000)}, ("title", "body")),
+                            obj({"action": enum("delete"), "id": ID, "project_id": nullable(ID)}, ("action", "id"))]},
+            description="Log authors can delete their own entries. Existing continuations remain available."),
     },
     "/api/project-issues": {
         "get": operation("List project issues or read an issue and its comments",
             obj({"project_title": STRING, "can_write": BOOLEAN, "assignees": array(STRING),
-                 "issues": array(obj(ISSUE_RECORD)), "issue": obj({**ISSUE_RECORD, "body": STRING}),
+                 "issues": array(obj(ISSUE_RECORD)), "issue": obj({**ISSUE_RECORD, "body": STRING, "can_delete": BOOLEAN}),
                  "comments": array(obj({"id": ID, "author": STRING, "body": STRING, "created": STRING})),
                  "next_before": nullable(ID)}, ("project_title", "can_write", "next_before")),
             params=(*ISSUE_PARAMS, param("status", ISSUE_STATUS))),
-        "post": operation("Create, edit, close, reopen, assign, or comment on a project issue",
+        "post": operation("Create, edit, close, reopen, assign, comment on, or delete a project issue",
             acknowledgement("id", id=ID),
             body=obj({**ISSUE_FIELDS, "project_id": ID, "id": ID, "revision": ID,
-                      "action": enum("create", "edit", "comment"),
+                      "action": enum("create", "edit", "comment", "delete"),
                       "body": schema("string", maxLength=20000)}, ("project_id",)),
-            description="Requires project write access. Edits require id and current revision. "
+            description="Writes require project write access. Edits require id and current revision. "
+                        "Deletion requires issue ownership, project read access, id and current revision. "
                         "Comments require id and body and have a 10,000-character limit."),
     },
     "/api/documents": {
@@ -720,6 +723,10 @@ PATHS = {
                      ("title", "markdown")), description="Use report_document_id to link a readable report. "
                      "The link is returned only to readers who can access the report; null clears it."),
     },
+    "/api/delete-document": {"post": operation("Delete a document, news entry, or discussion you own",
+        acknowledgement("document_id", document_id=ID),
+        body=obj({"document_id": ID, "revision": ID}, ("document_id", "revision")),
+        description="Removes the record and its discussion from normal access. Existing references become unavailable.")},
     "/api/document": {"get": operation("Read a visible document", obj({"document": ref("Document")}, ("document",)),
         params=(param("id", ID, required=True),))},
     "/api/inbox": {

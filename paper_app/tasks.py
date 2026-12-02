@@ -28,7 +28,7 @@ def read(db, account, *, actionable=False, query=None, tag=None):
     scope = ("t.status<>'closed' AND (t.assignee_id=:viewer OR (t.assignee_id IS NULL AND t.owner_id=:viewer))"
              if actionable else f"{owner} OR t.assignee_id=:viewer")
     params = sharing.viewer_params(account)
-    filters = [f"({scope})"]
+    filters = [f"({scope})", "t.deleted_at IS NULL"]
     if query:
         query = query.strip()
         if len(query) > 160 or "\x00" in query:
@@ -61,19 +61,31 @@ def update(db, account, data):
     if status not in STATUSES:
         raise ValueError("Choose a task status.")
 
+    deleting = data.get("action") == "delete"
+    if deleting:
+        task_id = findings.positive_id(task_id)
     if task_id is not None:
-        existing = db.execute("SELECT * FROM tasks WHERE id=?", (findings.positive_id(task_id),)).fetchone()
+        existing = db.execute("SELECT * FROM tasks WHERE id=? AND deleted_at IS NULL", (findings.positive_id(task_id),)).fetchone()
         if not existing:
             raise sharing.AccessDenied
         owner = sharing.is_owner(db, account, existing["owner_id"])
-        if not owner and viewer != existing["assignee_id"]:
+        if not owner and (deleting or viewer != existing["assignee_id"]):
             raise sharing.AccessDenied
         revision = data.get("revision")
         if type(revision) is not int or existing["revision"] != revision:
             raise sharing.EditConflict("This task changed. Reload it before saving.")
+        if deleting:
+            if not db.execute(
+                """UPDATE tasks SET deleted_at=CAST(CURRENT_TIMESTAMP AS TEXT), revision=revision+1
+                   WHERE id=? AND revision=? AND deleted_at IS NULL""", (task_id, revision),
+            ).rowcount:
+                raise sharing.EditConflict("This task changed. Reload it before deleting.")
+            return {"id": task_id}
         status = data.get("status", existing["status"])
         if not owner:
-            db.execute("UPDATE tasks SET status=?,revision=revision+1 WHERE id=?", (status, task_id))
+            if not db.execute("UPDATE tasks SET status=?,revision=revision+1 WHERE id=? AND revision=? AND deleted_at IS NULL",
+                              (status, task_id, revision)).rowcount:
+                raise sharing.EditConflict("This task changed. Reload it before saving.")
             return {"id": task_id}
 
     def field(name, default):
@@ -112,10 +124,11 @@ def update(db, account, data):
             VALUES (?,?,?,?,?,?,?) RETURNING id
         """, (*values, viewer)).fetchone()[0]
     else:
-        db.execute("""
+        if not db.execute("""
             UPDATE tasks SET title=?,description=?,status=?,due_on=?,issue_url=?,assignee_id=?,revision=revision+1
-            WHERE id=?
-        """, (*values, task_id))
+            WHERE id=? AND revision=? AND deleted_at IS NULL
+        """, (*values, task_id, revision)).rowcount:
+            raise sharing.EditConflict("This task changed. Reload it before saving.")
     if "tags" in data:
         tags.save(db, "task", task_id, data["tags"])
     return {"id": task_id}

@@ -87,9 +87,12 @@ class PostgreSQLTests(unittest.TestCase):
         self.api("/api/ai/deactivate", cookie=cookie, data={"username": username})
         self.api("/api/ai/heartbeat", key=token, data={}, expected=401)
         self.assertTrue(self.api(f"/api/document?id={doc_id}", cookie=cookie)["document"]["can_manage"])
-        self.api("/api/documents", cookie=cookie, data={**document, "title": "Edited", "markdown": "Revised draft"})
+        edited = self.api("/api/documents", cookie=cookie,
+                          data={**document, "title": "Edited", "markdown": "Revised draft"})
         self.api("/api/comments", cookie=cookie, data={**thread, **comment, "body": "Edited note"})
         self.api("/api/delete-comment", cookie=cookie, data={**thread, **comment})
+        self.api("/api/delete-document", cookie=cookie, data={**thread, "revision": edited["revision"]})
+        self.api(f"/api/document?id={doc_id}", cookie=cookie, expected=404)
 
     def test_human_private_key_registration(self):
         library.initialize(self.target)

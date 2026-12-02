@@ -319,6 +319,7 @@ function openDocument(item, { create = false, edit = false } = {}) {
   element("review-document").hidden = !item || discussionWorkspace;
   renderDocumentComments(item);
   element("edit-document").hidden = !owns || canEdit;
+  element("delete-document").hidden = !owns || canEdit;
   documentEditor.hidden = !canEdit;
   element("document-layout").classList.toggle("is-editing", Boolean(canEdit));
   element("document-preview-panel").hidden = !item && !create;
@@ -408,6 +409,7 @@ async function showDocuments(accountChanged) {
       || (current && editingDocument && !canEditDocument(current))) openDocument(current);
   else {
     element("edit-document").hidden = !canEditDocument(current) || Boolean(editingDocument);
+    element("delete-document").hidden = element("edit-document").hidden;
     if (feedWorkspace) renderDocumentFeed(current);
     if (discussionWorkspace) renderDiscussionMeta(current);
     renderDocumentComments(current);
@@ -431,6 +433,7 @@ function insertMarkdown(text) {
 documentPicker.addEventListener("change", () => {
   element("document-preview-panel").hidden = true;
   element("edit-document").hidden = true;
+  element("delete-document").hidden = true;
   documentEditor.hidden = true;
   ensureSelectedDocument().then(item => {
     if (item === undefined) return;
@@ -455,6 +458,29 @@ element("edit-document").addEventListener("click", () => {
   if (canEditDocument(item)) {
     openDocument(item, {edit: true});
     documentEditor.elements.title.focus();
+  }
+});
+element("delete-document").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const item = selectedDocument();
+  if (!canEditDocument(item) || editingDocument || button.disabled) return;
+  if (!window.confirm(`Delete “${item.title}”? Its comments and links will no longer be available.`)) return;
+  button.disabled = true;
+  try {
+    await api("delete-document", {document_id: item.id, revision: item.revision});
+    if (selectedDocument()?.id === item.id) {
+      documentLoadSequence++;
+      documentPicker.value = "";
+      openDocument(null);
+      history.replaceState(null, "", documentPageUrl(null));
+    }
+    libraryData.documents = libraryData.documents.filter(document => document.id !== item.id);
+    await loadLibrary();
+    documentStatus.textContent = "Deleted.";
+  } catch (error) {
+    documentStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 element("cancel-document-edit").addEventListener("click", () => {

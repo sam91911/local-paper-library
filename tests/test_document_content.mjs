@@ -50,9 +50,11 @@ for (const kind of ['document', 'news', 'discussion']) {
   sandbox.openDocument(owned);
   assert.equal(editor.hidden, true, kind);
   assert.equal(element('edit-document').hidden, false, kind);
+  assert.equal(element('delete-document').hidden, false, kind);
   assert.equal(element('preview-title').textContent, owned.title, kind);
   sandbox.openDocument(owned, {edit: true});
   assert.equal(editor.hidden, false, kind);
+  assert.equal(element('delete-document').hidden, true, kind);
   fields.markdown.value = 'Unsaved draft';
   sandbox.openDocument(owned);
   assert.equal(editor.hidden, true, kind);
@@ -60,4 +62,5 @@ for (const kind of ['document', 'news', 'discussion']) {
   sandbox.openDocument({...owned, owner_id: 2}, {edit: true});
   assert.equal(editor.hidden, true, kind);
   assert.equal(element('edit-document').hidden, true, kind);
+  assert.equal(element('delete-document').hidden, true, kind);
 }

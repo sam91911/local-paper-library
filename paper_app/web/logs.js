@@ -56,13 +56,28 @@ async function setupLogs() {
     logElement("log-body").textContent = log.body;
     const links = logElement("log-links");
     if (log.parent_id) {
-      logLink(links, `Continues #${log.parent_id}`, log.parent_id);
+      if (log.parent_deleted) links.append("Previous log deleted");
+      else logLink(links, `Continues #${log.parent_id}`, log.parent_id);
       links.append(" · ");
-      logLink(links, `Log type: ${log.root_title}`, log.root_id);
+      if (log.root_title) logLink(links, `Log type: ${log.root_title}`, log.root_id);
+      else links.append("Original log type deleted");
     } else {
       links.textContent = "Start of this log type";
     }
     logElement("log-list-title").textContent = "Direct continuations";
+    const remove = logElement("log-delete");
+    remove.hidden = !log.can_delete;
+    remove.addEventListener("click", async () => {
+      if (remove.disabled || !window.confirm(`Delete log “${log.title}”?`)) return;
+      remove.disabled = true;
+      try {
+        await api("logs", {action: "delete", id: log.id, project_id: logProject ? Number(logProject) : null});
+        location.href = logUrl("/logs");
+      } catch (error) {
+        logStatus.textContent = error.message;
+        remove.disabled = false;
+      }
+    });
   }
   const list = logElement("log-list");
   for (const entry of logs) {
@@ -70,7 +85,8 @@ async function setupLogs() {
     row.className = "task-card";
     logLink(row, `#${entry.id} ${entry.title}`, entry.id);
     const meta = document.createElement("p");
-    const relationship = entry.parent_id ? `Continues #${entry.parent_id} · ${entry.root_title}` : "New log type";
+    const preceding = entry.parent_deleted ? "Previous log deleted" : `Continues #${entry.parent_id}`;
+    const relationship = entry.parent_id ? `${preceding} · ${entry.root_title || "Original log type deleted"}` : "New log type";
     meta.textContent = `${relationship} · ${entry.author} · ${formatTimestamp(entry.created)}`;
     row.append(meta);
     list.append(row);

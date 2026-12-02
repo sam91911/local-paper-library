@@ -81,6 +81,10 @@ def access_sql(owner, audience, kind, item_id):
                   AND grant_entry.item_id={item_id} AND grant_entry.account_id=:viewer))))"""
 
 
+def document_access_sql(alias="d"):
+    return f"({alias}.deleted_at IS NULL AND {access_sql(f'{alias}.owner_id', f'{alias}.audience', 'document', f'{alias}.id')})"
+
+
 PAPER_SCOPE = f"""
     WITH RECURSIVE paper_permissions AS (
         SELECT p.*, access.owner_id, access.audience, metadata.audience AS metadata_audience,
@@ -95,7 +99,7 @@ PAPER_SCOPE = f"""
             OR (p.metadata_audience IS NOT NULL
                 AND {access_sql('p.owner_id', 'p.metadata_audience', 'paper', 'p.id')})
     ), visible_documents AS (
-        SELECT d.* FROM documents d WHERE {access_sql("d.owner_id", "d.audience", "document", "d.id")}
+        SELECT d.* FROM documents d WHERE {document_access_sql()}
     )
 """
 
@@ -131,12 +135,14 @@ def initialize(db):
         db.execute("ALTER TABLE documents ADD COLUMN kind TEXT NOT NULL DEFAULT 'document' CHECK(kind IN ('document','discussion'))")
     if "scheduled_at" not in columns:
         db.execute("ALTER TABLE documents ADD COLUMN scheduled_at INTEGER")
+    if "deleted_at" not in columns:
+        db.execute("ALTER TABLE documents ADD COLUMN deleted_at TEXT")
     for statement in HISTORY_SCHEMA:
         db.execute(statement)
     db.execute("""
         INSERT INTO document_versions(document_id,revision,title,markdown,source_url,author,saved)
         SELECT d.id,d.revision,d.title,d.markdown,d.source_url,a.username,d.updated
-        FROM documents d JOIN accounts a ON a.id=d.owner_id WHERE d.kind='document'
+        FROM documents d JOIN accounts a ON a.id=d.owner_id WHERE d.kind='document' AND d.deleted_at IS NULL
         ON CONFLICT(document_id,revision) DO NOTHING
     """)
 
@@ -241,7 +247,7 @@ def set_paper_metadata_audience(db, paper_id, audience):
 
 def document_for(db, account, document_id):
     return db.execute(
-        "SELECT * FROM documents d WHERE id=:document AND " + access_sql("d.owner_id", "d.audience", "document", "d.id"),
+        "SELECT * FROM documents d WHERE id=:document AND " + document_access_sql(),
         viewer_params(account, document=document_id),
     ).fetchone()
 
@@ -251,7 +257,7 @@ def documents_for(db, account, *, targets_only=False, summaries=False, news_only
 
     if targets_only:
         return [dict(row) for row in db.execute(
-            "SELECT id,title FROM documents d WHERE " + access_sql("d.owner_id", "d.audience", "document", "d.id")
+            "SELECT id,title FROM documents d WHERE " + document_access_sql()
             + " AND d.kind='document' ORDER BY title",
             viewer_params(account),
         )]
@@ -266,7 +272,7 @@ def documents_for(db, account, *, targets_only=False, summaries=False, news_only
     items = [dict(row) for row in db.execute(
         f"SELECT {columns}, a.username AS owner_name, {accounts.ROLE_SQL.format(alias='a')} AS owner_role "
         f"FROM documents d JOIN accounts a ON a.id=d.owner_id{document_context.JOIN} WHERE "
-        + access_sql("d.owner_id", "d.audience", "document", "d.id") + scope + " ORDER BY d.updated DESC, d.id DESC",
+        + document_access_sql() + scope + " ORDER BY d.updated DESC, d.id DESC",
         viewer_params(account, document_kind="discussion" if discussion_only else "document", tag=tags.key(tag) if tag else ""),
     )]
     return tags.attach(db, "document", document_context.redact(db, account, attach_recipients(db, "document", items, account)))
@@ -296,6 +302,25 @@ def vote_columns(kind, row_id):
     votes = f"FROM thread_votes v WHERE v.kind='{kind}' AND v.target_id={row_id}"
     return (f"CAST(COALESCE((SELECT SUM(v.value) {votes}),0) AS BIGINT) AS vote_score,"
             f"COALESCE((SELECT v.value {votes} AND v.account_id=:viewer),0) AS my_vote")
+
+
+def delete_document(db, account, data):
+    from . import findings
+
+    document_id = findings.positive_id(data.get("document_id"))
+    revision = findings.positive_id(data.get("revision"))
+    row = db.execute(
+        "SELECT owner_id FROM documents WHERE id=? AND deleted_at IS NULL",
+        (document_id,),
+    ).fetchone()
+    if row is None or not is_owner(db, account, row["owner_id"]):
+        raise AccessDenied
+    if not db.execute(
+        """UPDATE documents SET deleted_at=CAST(CURRENT_TIMESTAMP AS TEXT), revision=revision+1
+           WHERE id=? AND revision=? AND deleted_at IS NULL""", (document_id, revision),
+    ).rowcount:
+        raise EditConflict("This document changed. Reload it before deleting.")
+    return {"document_id": document_id}
 
 
 def save_document(db, account, data, *, kind="document", allow_empty_source=False):
@@ -328,18 +353,20 @@ def save_document(db, account, data, *, kind="document", allow_empty_source=Fals
     elif type(document_id) is not int:
         raise ValueError("Choose a document.")
     else:
-        existing = db.execute("SELECT owner_id,revision,audience,kind,scheduled_at FROM documents WHERE id=?", (document_id,)).fetchone()
+        existing = db.execute("SELECT owner_id,revision,audience,kind,scheduled_at FROM documents WHERE id=? AND deleted_at IS NULL", (document_id,)).fetchone()
         if not existing or existing["kind"] != kind or not is_owner(db, account, existing["owner_id"]):
             raise AccessDenied
         expected = data.get("revision")
         if expected is not None and (type(expected) is not int or existing["revision"] != expected):
             raise EditConflict("This document changed. Reload it before saving.")
-        db.execute(
+        if not db.execute(
             "UPDATE documents SET title=?,markdown=?,audience=?,source_url=COALESCE(?,source_url),"
-            "scheduled_at=?,updated=CURRENT_TIMESTAMP,revision=revision+1 WHERE id=?",
+            "scheduled_at=?,updated=CURRENT_TIMESTAMP,revision=revision+1 "
+            "WHERE id=? AND revision=? AND deleted_at IS NULL",
             (title.strip(), markdown, validate_audience(data.get("audience", existing["audience"])), source_url,
-             existing["scheduled_at"] if scheduled is UNSET else scheduled, document_id),
-        )
+             existing["scheduled_at"] if scheduled is UNSET else scheduled, document_id, existing["revision"]),
+        ).rowcount:
+            raise EditConflict("This document changed. Reload it before saving.")
     if "tags" in data:
         tags.save(db, "document", document_id, data["tags"])
     document_context.save(db, account, document_id, data, kind=kind)

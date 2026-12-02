@@ -157,6 +157,9 @@ def initialize(path):
         metadata_sync.initialize(db)
         document_context.initialize(db)
         for table, name, definition in (
+            ("tasks", "deleted_at", "TEXT"),
+            ("activity_logs", "deleted_at", "TEXT"),
+            ("project_issues", "deleted_at", "TEXT"),
             ("metric_corrections", "removed", metrics.REMOVED_COLUMN),
             ("papers", "pdf_size", "INTEGER"),
             ("papers", "source_url", "TEXT NOT NULL DEFAULT ''"),
@@ -170,6 +173,7 @@ def initialize(path):
             ("research_goals", "audience", goals.AUDIENCE_COLUMN),
             ("physical_proposals", "claimed_by_id", "INTEGER REFERENCES accounts(id)"),
             ("physical_proposals", "results", "TEXT"),
+            ("physical_proposals", "deleted_at", "TEXT"),
         ):
             if name not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
@@ -633,7 +637,7 @@ def encode_doi_refs(values):
 def comment_access_sql():
     owner = "(SELECT account_id FROM comment_authors WHERE comment_id=c.id)"
     audience = sharing.access_sql(owner, "c.audience", "comment", "c.id")
-    document_audience = sharing.access_sql("d.owner_id", "d.audience", "document", "d.id")
+    document_audience = sharing.document_access_sql()
     return f"""(c.audience IS NULL OR {audience} OR
         (c.audience='all' AND :role='member' AND c.paper_id IN (
             SELECT id FROM visible_papers WHERE metadata_audience='all'

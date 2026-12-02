@@ -1172,7 +1172,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/skills":
             return {"skill": skills.save(db, self.require_account(db), data)}
         if self.path == "/api/logs":
-            return activity.create_log(db, self.require_account(db), data)
+            return activity.write_log(db, self.require_account(db), data)
         if self.path == "/api/project-issues":
             return activity.write_issue(db, self.require_account(db), data)
         if self.path == "/api/inbox":
@@ -1194,6 +1194,8 @@ class Handler(BaseHTTPRequestHandler):
             self.require_human(db)
             library.create_group(db, data.get("name"))
             return
+        if self.path == "/api/delete-document":
+            return sharing.delete_document(db, self.require_account(db), data)
         if self.path in ("/api/documents", "/api/discussions"):
             return document_routes.save(self, db, data)
         if self.path in ("/api/comments", "/api/delete-comment", "/api/thread-votes"):

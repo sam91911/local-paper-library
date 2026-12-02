@@ -91,3 +91,69 @@ class ActivityTests(unittest.TestCase):
         self.api("/api/tasks", {"id": task, "revision": 2, "tags": ["a,b"]}, expected=400)
         self.api("/api/tasks", {"id": task, "revision": 2, "tags": []})
         self.assertEqual(self.api("/api/tasks", q="100%", tag="measurement")["tasks"], [])
+
+    def test_owner_deletion_hides_documents_and_their_comments(self):
+        for route in ("/api/documents", "/api/news", "/api/discussions"):
+            with self.subTest(route=route):
+                payload = {"title": "Temporary report", "markdown": "Working text", "recipients": ["writer"]}
+                if route == "/api/news":
+                    payload["source_url"] = "https://example.org/report"
+                save = "/api/discussions" if route == "/api/discussions" else "/api/documents"
+                created = self.api(save, payload)
+                target = {"document_id": created["document_id"]}
+                self.api("/api/comments", {**target, "body": "A shared comment", "recipients": ["owner"]}, user="writer")
+                self.assertTrue(self.api("/api/document-comments", **target)["comments"])
+                self.api("/api/delete-document", {**target, "revision": created["revision"]}, user="writer", expected=403)
+                self.api("/api/delete-document", {**target, "revision": 99}, expected=409)
+                self.api("/api/delete-document", {**target, "revision": created["revision"]})
+                for actor in ("owner", "writer"):
+                    self.api("/api/document", user=actor, id=target["document_id"], expected=404)
+                    self.assertEqual(self.api("/api/document-comments", user=actor, **target)["comments"], [])
+                    self.assertEqual(self.api(route, user=actor)["documents"], [])
+                self.api(save, {**payload, **target, "revision": created["revision"]}, expected=403)
+
+    def test_owner_deletes_task_and_project_issue(self):
+        task = self.api("/api/tasks", {"title": "Temporary task", "assignee": "writer"})["id"]
+        deletion = {"action": "delete", "id": task, "revision": 1}
+        self.api("/api/tasks", deletion, user="writer", expected=403)
+        self.api("/api/tasks", {**deletion, "revision": 99}, expected=409)
+        self.api("/api/tasks", deletion)
+        self.assertEqual(self.api("/api/tasks", user="writer")["tasks"], [])
+        self.api("/api/tasks", {"id": task, "revision": 1, "status": "closed"}, user="writer", expected=403)
+
+        project = {"project_id": self.project}
+        issue = self.api("/api/project-issues", {**project, "title": "Temporary issue", "body": "Draft"})["id"]
+        issue_deletion = {**project, "action": "delete", "id": issue, "revision": 1}
+        self.api("/api/project-issues", issue_deletion, user="writer", expected=403)
+        self.api("/api/project-issues", {**issue_deletion, "revision": 99}, expected=409)
+        self.api("/api/project-issues", issue_deletion)
+        self.api("/api/project-issues", **project, id=issue, expected=404)
+        self.assertEqual(self.api("/api/project-issues", **project)["issues"], [])
+
+    def test_log_deletion_keeps_continuations_and_hides_original_title(self):
+        project = {"project_id": self.project}
+        create = {**project, "title": "Temporary log", "body": "Draft"}
+        root = self.api("/api/logs", create)["id"]
+        child = self.api("/api/logs", {**create, "parent_id": root, "title": "Continuation"}, user="writer")["id"]
+        deletion = {**project, "action": "delete", "id": root}
+        self.api("/api/logs", deletion, user="writer", expected=403)
+        self.api("/api/logs", deletion)
+        self.api("/api/logs", **project, id=root, expected=404)
+        self.api("/api/logs", {**create, "parent_id": root}, expected=403)
+        remaining = self.api("/api/logs", **project, id=child, user="writer")["log"]
+        self.assertTrue(remaining["can_delete"])
+        self.assertTrue(remaining["parent_deleted"])
+        self.assertIsNone(remaining["root_title"])
+
+    def test_only_proposal_owner_can_delete(self):
+        from paper_app.projects import PLAN_FIELDS
+
+        proposal = self.api("/api/physical-proposals", {
+            "project_id": self.project, "title": "Temporary proposal",
+            **{field: "Draft" for field in PLAN_FIELDS},
+        })["proposals"][0]
+        deletion = {"action": "delete", "id": proposal["id"], "revision": proposal["revision"]}
+        self.api("/api/physical-proposals", deletion, user="writer", expected=403)
+        self.api("/api/physical-proposals", {**deletion, "revision": 99}, expected=409)
+        self.assertEqual(self.api("/api/physical-proposals", deletion)["proposals"], [])
+        self.assertEqual(self.api("/api/physical-proposals", user="reader")["proposals"], [])

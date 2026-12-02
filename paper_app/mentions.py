@@ -101,7 +101,7 @@ def notice_items(db, account):
     viewer = account["id"]
     for row in db.execute(
         "SELECT t.*, a.username AS author FROM tasks t JOIN accounts a ON a.id=t.owner_id "
-        "WHERE t.assignee_id=? AND t.owner_id<>?", (viewer, viewer),
+        "WHERE t.assignee_id=? AND t.owner_id<>? AND t.deleted_at IS NULL", (viewer, viewer),
     ):
         yield {"kind": "task", "id": row["id"], "version": str(row["revision"]),
                "title": row["title"], "search_body": row["description"],

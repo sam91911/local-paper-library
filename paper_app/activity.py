@@ -34,9 +34,12 @@ SCHEMA = (
 
 PAGE_SIZE = 30
 LOG_COLUMNS = """l.id,l.project_id,l.parent_id,l.root_id,l.title,l.created,
-                 a.username AS author,r.title AS root_title"""
+                 a.username AS author,
+                 CASE WHEN r.deleted_at IS NULL THEN r.title END AS root_title,
+                 CASE WHEN p.deleted_at IS NULL THEN 0 ELSE 1 END AS parent_deleted"""
 LOG_FROM = """activity_logs l JOIN accounts a ON a.id=l.author_id
-              LEFT JOIN activity_logs r ON r.id=l.root_id"""
+              LEFT JOIN activity_logs r ON r.id=l.root_id
+              LEFT JOIN activity_logs p ON p.id=l.parent_id"""
 ISSUE_COLUMNS = """i.id,i.project_id,i.title,i.status,i.revision,i.created,i.updated,
                    a.username AS author,i.assignee_id,m.username AS assignee"""
 ISSUE_FROM = """project_issues i JOIN accounts a ON a.id=i.author_id
@@ -62,25 +65,39 @@ def _log_scope(db, account, project_id, *, writing=False):
 
 def read_logs(db, account, *, project_id=None, item_id=None, before=None):
     scope, value, can_write = _log_scope(db, account, project_id)
+    scope += " AND l.deleted_at IS NULL"
     if item_id is not None:
-        row = db.execute(f"SELECT {LOG_COLUMNS},l.body FROM {LOG_FROM} WHERE {scope} AND l.id=?",
+        row = db.execute(f"SELECT {LOG_COLUMNS},l.body,l.author_id FROM {LOG_FROM} WHERE {scope} AND l.id=?",
                          (value, item_id)).fetchone()
         if row is None:
             raise sharing.AccessDenied
         children, next_before = _page(db, LOG_COLUMNS, LOG_FROM, scope + " AND l.parent_id=?",
                                       (value, item_id), before=before, key="l.id")
-        return {"log": dict(row), "logs": children, "next_before": next_before, "can_write": can_write}
+        log = dict(row)
+        log["can_delete"] = sharing.is_owner(db, account, log.pop("author_id"))
+        return {"log": log, "logs": children, "next_before": next_before, "can_write": can_write}
     logs, next_before = _page(db, LOG_COLUMNS, LOG_FROM, scope, (value,), before=before, key="l.id")
     return {"logs": logs, "next_before": next_before, "can_write": can_write}
 
 
-def create_log(db, account, data):
+def write_log(db, account, data):
     project_id = data.get("project_id")
+    if data.get("action") == "delete":
+        item_id = findings.positive_id(data.get("id"))
+        scope, value, _ = _log_scope(db, account, project_id)
+        record = db.execute(f"""SELECT l.author_id FROM activity_logs l
+                                WHERE {scope} AND l.id=? AND l.deleted_at IS NULL""", (value, item_id)).fetchone()
+        if record is None or not sharing.is_owner(db, account, record["author_id"]):
+            raise sharing.AccessDenied
+        if not db.execute("""UPDATE activity_logs SET deleted_at=CAST(CURRENT_TIMESTAMP AS TEXT)
+                             WHERE id=? AND deleted_at IS NULL""", (item_id,)).rowcount:
+            raise sharing.AccessDenied
+        return {"id": item_id}
     scope, value, _ = _log_scope(db, account, project_id, writing=True)
     parent_id = data.get("parent_id")
     root_id = None
     if parent_id is not None:
-        parent = db.execute(f"SELECT l.id,l.root_id FROM activity_logs l WHERE {scope} AND l.id=?",
+        parent = db.execute(f"SELECT l.id,l.root_id FROM activity_logs l WHERE {scope} AND l.id=? AND l.deleted_at IS NULL",
                             (value, findings.positive_id(parent_id))).fetchone()
         if parent is None:
             raise sharing.AccessDenied
@@ -98,7 +115,7 @@ def _body(data, limit):
 
 
 def _issue(db, project_id, issue_id):
-    row = db.execute(f"SELECT {ISSUE_COLUMNS},i.body FROM {ISSUE_FROM} WHERE i.project_id=? AND i.id=?",
+    row = db.execute(f"SELECT {ISSUE_COLUMNS},i.body,i.author_id FROM {ISSUE_FROM} WHERE i.project_id=? AND i.id=? AND i.deleted_at IS NULL",
                      (project_id, issue_id)).fetchone()
     if row is None:
         raise sharing.AccessDenied
@@ -116,13 +133,15 @@ def read_issues(db, account, project_id, *, item_id=None, before=None, status=No
                WHERE a.disabled_at IS NULL AND (a.id=? OR m.access='write') ORDER BY a.username""",
             (project_id, project["owner_id"]))]
     if item_id is not None:
-        result["issue"] = dict(_issue(db, project_id, item_id))
+        issue = dict(_issue(db, project_id, item_id))
+        issue["can_delete"] = sharing.is_owner(db, account, issue.pop("author_id"))
+        result["issue"] = issue
         result["comments"], result["next_before"] = _page(
             db, "c.id,c.body,c.created,a.username AS author",
             "project_issue_comments c JOIN accounts a ON a.id=c.author_id",
             "c.issue_id=?", (item_id,), before=before, key="c.id")
     else:
-        scope, values = "i.project_id=?", (project_id,)
+        scope, values = "i.project_id=? AND i.deleted_at IS NULL", (project_id,)
         if status is not None:
             if status not in ("open", "closed"):
                 raise ValueError("Choose open or closed issues.")
@@ -149,8 +168,8 @@ def _assignee(db, project, username):
 
 def write_issue(db, account, data):
     project_id = findings.positive_id(data.get("project_id"))
-    project = projects.scope(db, account, project_id, writing=True)
     action = data.get("action", "create")
+    project = projects.scope(db, account, project_id, writing=action != "delete")
     if action == "create":
         title = skills.text(data.get("title"), "a title", 160, required=True).strip()
         body = _body(data, 20000)
@@ -166,16 +185,29 @@ def write_issue(db, account, data):
         db.execute("INSERT INTO project_issue_comments(issue_id,author_id,body) VALUES (?,?,?)",
                    (item_id, account["id"], body))
         return {"id": item_id}
-    if action != "edit":
-        raise ValueError("Choose create, edit, or comment.")
+    if action not in ("edit", "delete"):
+        raise ValueError("Choose create, edit, comment, or delete.")
+    if action == "delete" and not sharing.is_owner(db, account, issue["author_id"]):
+        raise sharing.AccessDenied
     if type(data.get("revision")) is not int or data["revision"] != issue["revision"]:
-        raise sharing.EditConflict("This issue changed. Reload it before saving.")
+        raise sharing.EditConflict("This issue changed. Reload it before retrying.")
+    if action == "delete":
+        if not db.execute(
+            """UPDATE project_issues SET deleted_at=CAST(CURRENT_TIMESTAMP AS TEXT),revision=revision+1
+               WHERE id=? AND revision=? AND deleted_at IS NULL""", (item_id, data["revision"]),
+        ).rowcount:
+            raise sharing.EditConflict("This issue changed. Reload it before deleting.")
+        return {"id": item_id}
     status = data.get("status", issue["status"])
     if status not in ("open", "closed"):
         raise ValueError("Choose open or closed.")
     title = skills.text(data.get("title", issue["title"]), "a title", 160, required=True).strip()
     body = _body(data, 20000) if "body" in data else issue["body"]
     assignee = _assignee(db, project, data["assignee"]) if "assignee" in data else issue["assignee_id"]
-    db.execute("""UPDATE project_issues SET title=?,body=?,status=?,assignee_id=?,updated=CURRENT_TIMESTAMP,
-                  revision=revision+1 WHERE id=?""", (title, body, status, assignee, item_id))
+    if not db.execute(
+        """UPDATE project_issues SET title=?,body=?,status=?,assignee_id=?,updated=CURRENT_TIMESTAMP,
+           revision=revision+1 WHERE id=? AND revision=? AND deleted_at IS NULL""",
+        (title, body, status, assignee, item_id, data["revision"]),
+    ).rowcount:
+        raise sharing.EditConflict("This issue changed. Reload it before saving.")
     return {"id": item_id}

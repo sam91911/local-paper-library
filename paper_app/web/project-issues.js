@@ -70,6 +70,20 @@ async function setupIssues() {
     issueElement("issue-meta").textContent = `${issueLabel(issue)} · ${formatTimestamp(issue.created)}`;
     issueElement("issue-body").textContent = issue.body;
     issueElement("issue-list-title").textContent = "Comments";
+    const remove = issueElement("issue-delete");
+    remove.hidden = !issue.can_delete;
+    remove.addEventListener("click", async () => {
+      if (remove.disabled || !window.confirm(`Delete issue “${issue.title}” and hide its comments?`)) return;
+      remove.disabled = true;
+      try {
+        await api("project-issues", {action: "delete", project_id: Number(issueProject),
+          id: issue.id, revision: issue.revision});
+        location.href = back.href;
+      } catch (error) {
+        issueStatus.textContent = error.message;
+        remove.disabled = false;
+      }
+    });
     for (const comment of comments) {
       const row = issuePart(list, "li", "");
       row.className = "task-card";
