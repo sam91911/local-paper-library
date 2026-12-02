@@ -118,7 +118,7 @@ class HttpTests(unittest.TestCase):
     def test_agent_prompt_templates_are_served_as_static_assets(self):
         for name, mime, marker in (
             ("registration.md", "text/plain", b"{{registrationURL}}"),
-            ("agent-check.md", "text/plain", b"{{afterAssignments}}"),
+            ("agent-check.md", "text/plain", b"/api/unseen"),
             ("options.json", "application/json", b'"recurring"'),
         ):
             with self.subTest(name=name):
@@ -126,6 +126,17 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(self.response_headers["Content-Type"], f"{mime}; charset=utf-8")
                 self.assertIn(marker, payload)
+
+    def test_home_and_metrics_comparison_are_separate_pages(self):
+        status, home = self.get("/", False)
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="inbox-filters"', home)
+        self.assertNotIn(b'id="unit-rules"', home)
+        self.assertIn(b'href="/compare"', home)
+        status, comparison = self.get("/compare", False)
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="unit-rules"', comparison)
+        self.assertNotIn(b'id="inbox-filters"', comparison)
 
     def test_health_checks_existing_database_without_creating_a_replacement(self):
         self.assertEqual(self.get("/api/health", False), (200, b'{"status": "ok"}'))
@@ -668,7 +679,7 @@ class HttpTests(unittest.TestCase):
         self.assertIsNone(json.loads(self.get('/api/account')[1])['account'])
 
     def test_page_scripts_are_available_in_dependency_order(self):
-        status, body = self.get('/')
+        status, body = self.get('/compare')
         self.assertEqual(status, 200)
         scripts = ['api.js', 'metrics.js', 'library.js', 'human-keys.js', 'documents.js', 'findings.js', 'goals.js', 'boot.js']
         positions = [body.index(f'/assets/{name}'.encode()) for name in scripts]

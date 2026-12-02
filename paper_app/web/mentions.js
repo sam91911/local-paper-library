@@ -1,47 +1,6 @@
 "use strict";
 
 (() => {
-  const hub = document.getElementById("mention-inbox");
-  if (hub && location.pathname === "/") {
-    const message = document.getElementById("mention-inbox-status");
-    const list = document.getElementById("mention-inbox-list");
-    const button = document.getElementById("mention-refresh");
-    async function refresh() {
-      button.disabled = true;
-      list.replaceChildren();
-      message.textContent = "Loading mentions…";
-      try {
-        const {mentions} = await api("mentions");
-        message.textContent = mentions.length ? "" : "No mentions yet.";
-        for (const item of mentions) {
-          const row = document.createElement("li");
-          const link = document.createElement("a");
-          link.href = item.url;
-          link.textContent = item.title;
-          const excerpt = document.createElement("p");
-          excerpt.textContent = item.excerpt;
-          const details = document.createElement("small");
-          details.textContent = `${item.author || "Unknown author"} · ${formatTimestamp(item.updated)}`;
-          row.append(link, details, excerpt);
-          list.append(row);
-        }
-      } catch (error) {
-        if (error.status === 401) {
-          message.textContent = "";
-          const link = document.createElement("a");
-          link.href = "/account";
-          link.textContent = "Sign in to see your mentions";
-          message.append(link);
-        } else message.textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
-    }
-    hub.hidden = false;
-    button.addEventListener("click", refresh);
-    refresh();
-  }
-
   const picker = document.createElement("div");
   picker.className = "recipient-options mention-options";
   picker.id = "mention-options";

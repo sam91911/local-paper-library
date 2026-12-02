@@ -11,6 +11,7 @@ let taskItems = [];
 let editingTask;
 let savingTask = false;
 let staleTask = false;
+let linkedTask = new URLSearchParams(location.search).get("task");
 
 function taskPart(parent, tag, content) {
   const item = document.createElement(tag);
@@ -51,6 +52,7 @@ function renderTasks() {
     if (tag && !task.tag_keys?.includes(tag)) continue;
     const row = taskPart(list, "li", "");
     row.className = "task-card";
+    row.id = `task-${task.id}`;
     const header = taskPart(row, "div", "");
     header.className = "task-toolbar";
     taskPart(header, "h2", `#${task.id} ${task.title}`);
@@ -84,7 +86,13 @@ async function loadTasks() {
     taskPart(taskTag, "option", label).value = key;
   }
   taskTag.value = labels.has(currentTag) ? currentTag : "";
-  renderTasks();
+  if (linkedTask) {
+    const target = taskItems.find(task => String(task.id) === linkedTask);
+    if (target) taskFilter.value = "all";
+    renderTasks();
+    if (target) taskElement(`task-${target.id}`)?.scrollIntoView();
+    linkedTask = null;
+  } else renderTasks();
 }
 
 taskFilter.addEventListener("change", renderTasks);

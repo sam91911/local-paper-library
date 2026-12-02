@@ -40,10 +40,21 @@ async function loadSkills(append = false) {
   if (append) params.set("after", cursor);
   more.disabled = true;
   try {
-    const data = await api(`skills?${params}`);
+    const [data, menu] = await Promise.all([
+      api(`skills?${params}`),
+      append || params.get("archived") === "1" ? null : api("skills/menu"),
+    ]);
     if (request !== listRequest) return;
     if (!append) list.replaceChildren();
-    for (const skill of data.skills) {
+    const builtins = (menu?.skills || []).filter(skill => typeof skill.id === "string" && skill.id !== "default")
+      .filter(skill => {
+        const query = params.get("q").trim().toLowerCase();
+        const tag = params.get("tag").trim().toLowerCase();
+        const tags = skill.tags.map(value => value.toLowerCase());
+        return [skill.title, skill.description, ...tags].join(" ").toLowerCase().includes(query)
+          && (!tag || tags.includes(tag));
+      });
+    for (const skill of [...builtins, ...data.skills]) {
       const item = document.createElement("li");
       const link = document.createElement("button");
       link.type = "button";
@@ -81,7 +92,7 @@ function showSkill(skill) {
     ...skill.tags, ...(skill.archived ? ["Archived"] : [])].join(" · ");
   byId("skill-markdown").textContent = skill.markdown;
   edit.hidden = !owned || skill.archived;
-  archive.hidden = !owned;
+  archive.hidden = !owned || skill.id === "default";
   archive.textContent = skill.archived ? "Restore" : "Archive";
   detailPanel.hidden = false;
   editor.hidden = true;
@@ -106,10 +117,13 @@ function openEditor(skill) {
   form.reset();
   if (skill) {
     for (const name of ["title", "description", "markdown", "audience"]) {
-      form.elements[name].value = skill[name];
+      form.elements[name].value = skill[name] ?? "owner";
     }
     form.elements.tags.value = skill.tags.join(", ");
-    form.elements.recipients.value = skill.recipients.join(", ");
+    form.elements.recipients.value = (skill.recipients || []).join(", ");
+  }
+  for (const name of ["audience", "tags", "recipients"]) {
+    form.elements[name].disabled = skill?.id === "default";
   }
   statusText.textContent = "";
   byId("skill-editor-title").textContent = skill ? "Edit skill" : "New skill";
@@ -123,7 +137,7 @@ async function saveSkill(data, button) {
   const request = ++detailRequest;
   button.disabled = true;
   try {
-    const result = await api("skills", data);
+    const result = await api(data.id === "default" ? "skills/default" : "skills", data);
     if (request === detailRequest) {
       showSkill(result.skill);
       statusText.textContent = "Skill saved.";
@@ -158,6 +172,7 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   for (const name of ["tags", "recipients"]) {
+    if (!(name in data)) continue;
     data[name] = data[name].split(",").map((value) => value.trim()).filter(Boolean);
   }
   Object.assign(data, editing ? { action: "update", id: editing.id, revision: editing.revision } : { action: "create" });

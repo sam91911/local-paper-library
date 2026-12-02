@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="workspace-shell">
+<!-- workspace-shell -->
+<header class="page-header"><h1>Home</h1></header>
+<main class="page-content" id="workspace-content" tabindex="-1">
+  <h2>Mentions and notices</h2>
+  <form id="inbox-filters" class="account-actions">
+    <label>Status <select name="state"><option value="unseen">Unseen</option><option value="seen">Seen</option><option value="all">All history</option></select></label>
+    <label>Type <select name="type"><option value="all">All types</option><option value="mention">Mentions</option><option value="notice">Notices</option></select></label>
+    <label>Search <input type="search" name="q" maxlength="200"></label>
+    <button type="submit">Apply filters</button>
+  </form>
+  <p id="inbox-status" role="status"></p>
+  <ul id="inbox-items" class="experiment-records"></ul>
+  <button id="inbox-more" class="secondary" type="button" hidden>Load more</button>
+</main>
+<script src="/assets/api.js"></script>
+<script src="/assets/home.js"></script>
+</body>
+</html>

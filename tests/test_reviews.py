@@ -225,7 +225,10 @@ class ReviewAPITests(unittest.TestCase):
 
     def test_default_skill_describes_review_api(self):
         skill = self.api("/api/skills/default", key=self.reviewer)["skill"]
-        self.assertIn("GET /api/reviews", skill["markdown"])
+        self.assertIn("/api/skills/review", skill["markdown"])
+        self.assertNotIn("GET /api/reviews", skill["markdown"])
+        review_skill = self.api("/api/skills/review", key=self.reviewer)["skill"]
+        self.assertIn("GET /api/reviews", review_skill["markdown"])
         self.assertIn("Authorization: Bearer", skill["markdown"])
         self.api("/api/skills/default", status=401)
         paths = self.api("/api/openapi.json")["paths"]

@@ -6,7 +6,7 @@ import { Blob } from 'node:buffer';
 const files = ['api.js', 'metrics.js', 'library.js', 'human-keys.js', 'passkeys.js', 'markdown.js', 'documents.js', 'findings.js', 'goals.js', 'boot.js'];
 const sources = files.map(name => fs.readFileSync(new URL(`../paper_app/web/${name}`, import.meta.url), 'utf8'));
 
-for (const [path, expectedTitle] of [['/', 'Compare metrics'], ['/papers', 'Papers'], ['/news', 'News'],
+for (const [path, expectedTitle] of [['/compare', 'Compare metrics'], ['/papers', 'Papers'], ['/news', 'News'],
   ['/documents', 'Markdown documents'], ['/account', 'Account']]) {
   const elements = new Map();
   function makeElement() {
@@ -96,38 +96,17 @@ for (const [path, expectedTitle] of [['/', 'Compare metrics'], ['/papers', 'Pape
     assert.ok(clipboard.includes(invitation.client_download_url));
     assert.ok(clipboard.includes('-m pip install "$archive"'));
     assert.ok(clipboard.includes('paper_client.agent register --username reviewer'));
-    await vm.runInContext('copyHeartbeatPrompt("reviewer", "tasks")', context);
-    assert.ok(clipboard.includes('heartbeat --identity ~/.paper-library/reviewer.json --once'));
+    await vm.runInContext('copyHeartbeatPrompt("reviewer")', context);
     assert.ok(clipboard.includes('request --identity ~/.paper-library/reviewer.json /api/skills/default'));
     assert.ok(clipboard.includes('request --identity ~/.paper-library/reviewer.json /api/unseen'));
-    assert.doesNotMatch(clipboard, /\/api\/(tasks|mentions|agent-goals|reviews)\b/);
-    assert.ok(clipboard.includes('wait for the next check'));
+    assert.doesNotMatch(clipboard, /\/api\/(tasks|mentions|agent-goals|reviews|news)\b/);
+    assert.ok(clipboard.includes('Fetch individual skills only as'));
     assert.ok(clipboard.includes('Repeat the check about every 60 seconds'));
-    assert.ok(clipboard.includes('next_before'));
-    assert.ok(clipboard.includes('report-check-result <outcome>'));
-    const taskPrompt = clipboard;
-    await vm.runInContext('copyHeartbeatPrompt("reviewer", "guided")', context);
-    assert.equal(clipboard, taskPrompt);
-    document.getElementById('ai-heartbeat-direction').value = 'Evaluate the new dataset release.';
-    await vm.runInContext('copyHeartbeatPrompt("reviewer", "guided")', context);
-    assert.ok(clipboard.includes('Evaluate the new dataset release.'));
-    assert.ok(clipboard.includes('POST /api/research-goals'));
-    await vm.runInContext('copyHeartbeatPrompt("reviewer", "discovery")', context);
-    assert.ok(clipboard.includes('Independently look for one promising new research topic'));
-    assert.ok(clipboard.includes('GET /api/news'));
-    assert.ok(!clipboard.includes('Evaluate the new dataset release.'));
     document.getElementById('ai-check-schedule').value = 'once';
-    for (const [mode, task] of [['tasks', 'report that the queue is clear'],
-      ['guided', 'Evaluate the new dataset release.'], ['discovery', 'look for one promising new research topic']]) {
-      await vm.runInContext(`copyHeartbeatPrompt("reviewer", "${mode}")`, context);
-      assert.ok(clipboard.includes(task));
-      assert.ok(clipboard.includes('Run this check once:'));
-      assert.ok(clipboard.includes('heartbeat --identity ~/.paper-library/reviewer.json --once'));
-      assert.ok(clipboard.includes('request --identity ~/.paper-library/reviewer.json /api/unseen'));
-      assert.doesNotMatch(clipboard, /\/api\/(tasks|mentions|agent-goals|reviews)\b/);
-      assert.ok(clipboard.includes('report the outcome and end the run'));
-      assert.doesNotMatch(clipboard, /next check|Repeat the check|separate heartbeat/);
-    }
+    await vm.runInContext('copyHeartbeatPrompt("reviewer")', context);
+    assert.ok(clipboard.includes('Run this check once:'));
+    assert.ok(clipboard.includes('report the outcome and end the run'));
+    assert.doesNotMatch(clipboard, /Repeat the check/);
   }
 }
 console.log('All page startup scripts passed');

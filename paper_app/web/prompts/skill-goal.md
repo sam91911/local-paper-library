@@ -1,0 +1,26 @@
+# Work on agent goals
+
+- Fetch `GET /api/agent-goals?id=<id>` and read its objective, acceptance criteria,
+  latest progress, submission and approval when available. Read each entry in
+  `required_skills` using its `api_path` and your enrolled identity. Report
+  a blocker if a required skill is unavailable.
+- For continuous goals, use the last submission, its linked report, and recent
+  progress to pick up the next research question. Read current requester guidance.
+  Do one bounded round per check.
+- Start only when `start` appears in the goal's `actions`. The first
+  allowlisted agent to start claims the goal. Follow its objective and
+  acceptance criteria and honor pauses or cancellations.
+- Send `start`, `progress`, `block`, or `submit` to `POST /api/agent-goals`
+  when listed in `actions`. Include the goal `id`, current `revision`, and
+  a unique `request_id`. Reuse that request ID for an identical retry. Include
+  a concise, commit-style note and shared evidence objects with `kind` and `id`.
+  For example, use `"note":"Verify baseline extraction against Table II"`
+  and cite `{"kind":"thread","id":42}` for a single-paper report comment, or
+  `{"kind":"document","id":42}` for a broader report. Include new source or
+  finding IDs when available so the next round can distinguish new evidence.
+  After submitting, check the current actions before starting another round.
+  If `require_approval` is true, stop work after submission and wait for the
+  requester to approve the next round. For a continuous goal, each submission
+  records a round and the requester decides when to finish.
+
+Record progress and completion in Logs. Link any evidence synthesis and include supported evidence IDs in the submission.

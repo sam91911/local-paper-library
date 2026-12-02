@@ -855,7 +855,6 @@ async function loadLibrary(paperId) {
       element("ai-invitation-result").hidden = true;
       element("managed-ai-agents").replaceChildren();
       element("ai-check-schedule").value = "recurring";
-      element("ai-heartbeat-direction").value = "";
       element("ai-heartbeat-prompt").value = "";
       element("ai-heartbeat-result").hidden = true;
       element("ai-invitation-history").replaceChildren();
@@ -1203,16 +1202,9 @@ async function updateAIInvitation(data) {
   await showAIInvitations();
 }
 
-async function copyHeartbeatPrompt(username, mode) {
+async function copyHeartbeatPrompt(username) {
   const identity = `~/.paper-library/${username}.json`;
   const once = element("ai-check-schedule").value === "once";
-  const directionField = element("ai-heartbeat-direction");
-  const direction = directionField.value.trim();
-  if (mode === "guided" && !direction) {
-    accountStatus.textContent = "Enter a research direction before copying the guided goal prompt.";
-    directionField.focus();
-    return;
-  }
   const accountId = libraryData.account?.id;
   let prompt;
   try {
@@ -1220,10 +1212,9 @@ async function copyHeartbeatPrompt(username, mode) {
       loadPromptResource("agent-check.md"), loadPromptResource("options.json"),
     ]);
     if (libraryData.account?.id !== accountId) return;
-    const {checkHeading, idle, finish} = options[once ? "once" : "recurring"];
-    const afterAssignments = mode === "tasks" ? idle : renderAgentPrompt(options[mode], {direction});
+    const {checkHeading, finish} = options[once ? "once" : "recurring"];
     prompt = renderAgentPrompt(template, {
-      username, identity, client: agentClientCommand, checkHeading, afterAssignments, finish,
+      username, identity, client: agentClientCommand, checkHeading, finish,
     });
   } catch (error) {
     if (libraryData.account?.id === accountId) accountStatus.textContent = error.message;
@@ -1265,15 +1256,9 @@ async function showAIInvitations(before, openGoalAccess) {
       add(row, "span", `${agent.username} · ${roleLabels[agent.role]} · ${presence} · ${beat} · ${last}`);
       if (inactive) continue;
       const actions = add(row, "div", undefined, "file-actions");
-      for (const [label, mode] of [
-        ["Copy task prompt", "tasks"],
-        ["Copy task + directed goal", "guided"],
-        ["Copy task + discovery", "discovery"],
-      ]) {
-        const button = add(actions, "button", label, "secondary");
-        button.type = "button";
-        button.addEventListener("click", () => copyHeartbeatPrompt(agent.username, mode));
-      }
+      const button = add(actions, "button", "Copy check-in prompt", "secondary");
+      button.type = "button";
+      button.addEventListener("click", () => copyHeartbeatPrompt(agent.username));
       const delegates = add(row, "details");
       delegates.open = openGoalAccess === agent.username;
       add(delegates, "summary", "Goal posting access");

@@ -13,12 +13,6 @@
 <p class="page-description" id="page-description">Compare measurements across papers, units, and experimental conditions.</p>
 </header>
 <main class="page-content" id="workspace-content" tabindex="-1">
-<section id="mention-inbox" hidden aria-labelledby="mention-inbox-heading">
-  <h2 id="mention-inbox-heading">Mentions</h2>
-  <p id="mention-inbox-status" role="status"></p>
-  <ul id="mention-inbox-list" class="experiment-records"></ul>
-  <button id="mention-refresh" type="button" class="secondary">Refresh mentions</button>
-</section>
 <p class="compare-only"><a class="utility-link" href="/exports/metrics.csv">Download library metrics CSV</a></p>
 <p id="status" class="compare-only" role="status">Loading metrics…</p>
 <details class="compare-only compare-panel">
@@ -454,9 +448,6 @@
         <option value="recurring">Recurring heartbeat</option>
         <option value="once">One-time check</option>
       </select>
-    </label>
-    <label>Direction for the guided goal prompt
-      <textarea id="ai-heartbeat-direction" rows="2" maxlength="2000" placeholder="What should the agent investigate next?"></textarea>
     </label>
     <button id="refresh-ai-invitations" type="button" class="secondary">Refresh status</button>
     <div id="managed-ai-agents"></div>

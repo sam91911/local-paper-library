@@ -261,7 +261,26 @@ SCHEMAS = {
 }
 
 COMMENTS_PAGE = obj({"comments": array(ref("Comment")), "next_before": nullable(ID)}, ("comments", "next_before"))
-SKILL_DETAIL = obj({"skill": ref("Skill")}, ("skill",))
+SKILL_MENU_ENTRY = {
+    "id": {"oneOf": [ID, STRING]},
+    "title": SKILL_SUMMARY["title"],
+    "description": SKILL_SUMMARY["description"],
+    "tags": SKILL_SUMMARY["tags"],
+    "api_path": STRING,
+}
+SKILL_DETAIL = obj({"skill": {"oneOf": [ref("Skill"), obj({
+    "id": STRING, "title": STRING, "description": STRING, "tags": array(STRING), "markdown": STRING,
+}, ("id", "title", "description", "tags", "markdown"))]}}, ("skill",))
+DEFAULT_SKILL_DETAIL = obj({"skill": obj({
+    "id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,
+    "tags": array(STRING), "revision": ID, "can_manage": BOOLEAN,
+})}, ("skill",))
+INBOX_STATE = {"type": enum("mention", "notice"), "version": STRING, "seen": BOOLEAN}
+INBOX_ITEM = obj({
+    **INBOX_STATE, "kind": enum("comment", "document", "task", "review", "goal"), "id": ID,
+    "title": STRING, "author": nullable(STRING), "updated": {"type": ["string", "integer", "null"]},
+    "url": STRING, "excerpt": STRING,
+}, ("kind", "type", "id", "title", "version", "seen"))
 MENTION = obj({"kind": enum("comment", "document"), "id": ID, "title": STRING,
                "author": nullable(STRING), "updated": STRING, "url": STRING, "excerpt": STRING})
 
@@ -632,15 +651,15 @@ PATHS = {
             "tasks": array(obj({key: value for key, value in
                                 {**TASK_FIELDS, "id": ID, "revision": ID, "creator": STRING}.items()
                                 if key not in ("assignee", "tags")})),
-            "mentions": array(MENTION),
+            "mentions": array(INBOX_ITEM), "notices": array(INBOX_ITEM), "next_inbox_offset": nullable(COUNT),
             "goals": array(obj({"id": ID, "status": enum("assigned", "in_progress"),
                                 "updated": COUNT, "actions": array(STRING)}, ("id", "status", "updated", "actions"))),
             "next_before": nullable(ID),
             "reviews": array(obj({"id": ID, "kind": REVIEW_KIND, "target_id": ID,
                                   "position": nullable(ID), **PDF_REVIEW_OPTIONS},
                                  ("id", "kind", "target_id", "position"))),
-        }, ("goals", "next_before")), params=(BEFORE,), security=RESEARCH_AUTH,
-        description="Only AI accounts can read this queue. Mentions may repeat; track kind, ID and updated time. "
+        }, ("goals", "next_before")), params=(BEFORE, param("inbox_offset", COUNT)), security=RESEARCH_AUTH,
+        description="Only AI accounts can read this queue. Use next_inbox_offset to page through unseen inbox items. "
                     "Passing next_before as before returns only the next page of ready goals.")},
     "/api/tasks": {
         "get": operation("List tasks owned by or assigned to the current account, including its agents’ owned tasks",
@@ -703,6 +722,16 @@ PATHS = {
     },
     "/api/document": {"get": operation("Read a visible document", obj({"document": ref("Document")}, ("document",)),
         params=(param("id", ID, required=True),))},
+    "/api/inbox": {
+        "get": operation("Find visible mentions and assignment notices", obj({
+            "items": array(INBOX_ITEM), "next_offset": nullable(COUNT),
+        }, ("items", "next_offset")), params=(param("state", enum("unseen", "seen", "all")),
+            param("type", enum("mention", "notice", "all")), param("q", STRING), param("offset", COUNT)),
+            security=RESEARCH_AUTH),
+        "post": operation("Mark a visible inbox item seen or unseen", obj({"seen": BOOLEAN}, ("seen",)),
+            body=obj({"kind": STRING, "id": ID, "version": STRING, "seen": BOOLEAN},
+                     ("kind", "id", "version", "seen")), security=RESEARCH_AUTH),
+    },
     "/api/mentions": {"get": operation("List up to 50 visible mentions of the current account",
         obj({"mentions": array(MENTION)},
             ("mentions",)), security=RESEARCH_AUTH)},
@@ -832,9 +861,18 @@ PATHS = {
                             "Paper reviews accept an inclusive position–end_page range or whole_pdf with no positions. "
                             "Set source_format to text to let the assigned agent fetch extracted text. Set post to true to share a completed review as a comment with the requester."),
     },
-    "/api/skills/default": {"get": operation("Fetch the built-in guide to using the library API",
-        obj({"skill": obj({"id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,
-                           "tags": array(STRING)}, ("id", "title", "description", "markdown", "tags"))}, ("skill",)))},
+    "/api/skills/default": {
+        "get": operation("Fetch the editable default skill", DEFAULT_SKILL_DETAIL, security=RESEARCH_AUTH),
+        "post": operation("Update the default skill as a trusted human", DEFAULT_SKILL_DETAIL,
+            body=obj({"title": STRING, "description": STRING, "markdown": STRING, "revision": ID}, ("revision",)),
+            security=RESEARCH_AUTH),
+    },
+    "/api/skills/menu": {"get": operation("Browse skill summaries and choose which instructions to fetch",
+        obj({"skills": array(obj(SKILL_MENU_ENTRY, SKILL_MENU_ENTRY)), "next_after": nullable(ID)},
+            ("skills", "next_after")),
+        params=(AFTER,),
+        description="The first page includes built-in workflow skills. Each page includes active skills visible "
+                    "to the current account. Fetch a selected entry's api_path for the full Markdown.")},
     "/api/skills": {
         "get": operation("Find visible skills", obj({"skills": array(ref("SkillSummary")), "next_after": nullable(ID)},
                                                    ("skills", "next_after")),
@@ -850,7 +888,7 @@ PATHS = {
             ]}),
     },
     "/api/skills/{skill_id}": {"get": operation("Fetch a visible skill's Markdown", SKILL_DETAIL,
-        params=(param("skill_id", ID, location="path", required=True),))},
+        params=(param("skill_id", {"oneOf": [ID, STRING]}, location="path", required=True),))},
 }
 
 

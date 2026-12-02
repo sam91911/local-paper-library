@@ -95,6 +95,56 @@ class SkillAPITests(unittest.TestCase):
         self.assertEqual(request(self.database, path, cookie=self.human,
                                  data={"title": "Human method", "markdown": "Read results."})[0], 200)
 
+    def test_menu_lists_only_visible_active_skill_summaries(self):
+        path = "/api/skills"
+        menu_path = f"{path}/menu"
+        self.assertEqual(request(self.database, menu_path)[0], 401)
+        payload = {"title": "Check chart labels", "description": "Use for chart reviews.",
+                   "tags": ["Charts"], "markdown": "Read the axes and legend.", "recipients": ["cloud-agent"]}
+        _, shared = request(self.database, path, key=self.local, data=payload)
+        request(self.database, path, key=self.local, data={**payload, "recipients": []})
+        _, archived = request(self.database, path, key=self.local, data=payload)
+        request(self.database, path, key=self.local, data={
+            "action": "archive", "id": archived["skill"]["id"], "revision": archived["skill"]["revision"],
+        })
+
+        status, menu = request(self.database, menu_path, key=self.cloud)
+        self.assertEqual(status, 200, menu)
+        builtin, *workflows, selected = menu["skills"]
+        self.assertEqual({item["id"] for item in workflows}, {
+            "comment", "commit", "merge", "task", "project", "project-issue", "experiment",
+            "physical-experiment", "write-skill", "write-news", "review", "write-logs", "metrics", "goal",
+        })
+        self.assertTrue(all(item["description"] and "markdown" not in item for item in workflows))
+        for item in workflows:
+            status, result = request(self.database, item["api_path"], key=self.cloud)
+            self.assertEqual(status, 200, result)
+            self.assertTrue(result["skill"]["markdown"])
+        self.assertEqual((builtin["id"], builtin["api_path"]), ("default", f"{path}/default"))
+        self.assertNotIn("markdown", builtin)
+        skill_id = shared["skill"]["id"]
+        self.assertEqual(selected, {
+            "id": skill_id, "title": payload["title"], "description": payload["description"],
+            "tags": payload["tags"], "api_path": f"{path}/{skill_id}",
+        })
+        self.assertIsNone(menu["next_after"])
+        status, detail = request(self.database, selected["api_path"], key=self.cloud)
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["skill"]["markdown"], payload["markdown"])
+
+    def test_default_skill_can_be_edited_by_trusted_human(self):
+        path = "/api/skills/default"
+        _, current = request(self.database, path, cookie=self.human)
+        self.assertTrue(current["skill"]["can_manage"])
+        update = {"revision": current["skill"]["revision"], "markdown": "# Revised guide"}
+        self.assertEqual(request(self.database, path, key=self.local, data=update)[0], 403)
+        status, updated = request(self.database, path, cookie=self.human, data=update)
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(request(self.database, path, cookie=self.human, data=update)[0], 409)
+        _, agent_copy = request(self.database, path, key=self.cloud)
+        self.assertEqual(agent_copy["skill"]["markdown"], update["markdown"])
+        self.assertFalse(agent_copy["skill"]["can_manage"])
+
     def test_paging_and_openapi(self):
         with library.connect(self.database) as db:
             db.executemany("INSERT INTO skills(owner_id,audience,title,description,markdown,tags,search_text) "
@@ -106,9 +156,17 @@ class SkillAPITests(unittest.TestCase):
         self.assertEqual(len(tail["skills"]), 1)
         self.assertIsNone(tail["next_after"])
 
+        menu = request(self.database, f"{path}/menu", key=self.local)[1]
+        self.assertEqual(menu["skills"][0]["id"], "default")
+        self.assertEqual(menu["next_after"], page["next_after"])
+        menu_tail = request(self.database, f"{path}/menu?after={menu['next_after']}", key=self.local)[1]
+        self.assertEqual([row["id"] for row in menu_tail["skills"]], [tail["skills"][0]["id"]])
+        self.assertIsNone(menu_tail["next_after"])
+
         status, spec = request(self.database, "/api/openapi.json")
         self.assertEqual(status, 200)
         self.assertEqual(spec["components"]["securitySchemes"]["ApplicationKey"]["scheme"], "bearer")
+        self.assertIn("get", spec["paths"][f"{path}/menu"])
         self.assertIn("post", spec["paths"][path])
         self.assertIn("get", spec["paths"]["/api/skills/{skill_id}"])
         self.assertEqual(request(self.database, "/skills")[0], 200)

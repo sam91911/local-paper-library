@@ -1,0 +1,3 @@
+# Verify and correct paper metrics
+
+Read `GET /api/paper-metrics?paper_id=<id>` and verify the value, unit, conditions, and measurement scope against the original PDF. Inspect `GET /api/metric-history?metric_id=<id>` for the original extraction and revision history. If `can_edit` permits a correction, send the metric's ID, current revision, changed fields, and a reason with the source page, table, or figure to `POST /api/paper-metrics`. Check `can_remove_restore` before removing or restoring a detection. Flag findings outside your permission for an editor. Read the saved metric back and cite its source.

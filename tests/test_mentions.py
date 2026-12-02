@@ -39,6 +39,29 @@ class MentionTests(unittest.TestCase):
         self.api("/api/discussions", {**note, **document, "markdown": "No mention now."})
         self.assertEqual(self.api(route, user="reader")["mentions"], [])
 
+    def test_inbox_tracks_seen_revisions_and_searches_history(self):
+        route = "/api/inbox"
+        data = {"title": "Compare baselines", "markdown": "@reader, check the baseline.", "audience": "users"}
+        saved = self.api("/api/documents", data)
+        self.api("/api/tasks", {"title": "Run baseline", "description": "Replay the trace.", "assignee": "reader"})
+        items = self.api(route, user="reader")["items"]
+        self.assertEqual({item["type"] for item in items}, {"mention", "notice"})
+        self.assertTrue(all(not item["seen"] for item in items))
+        for item in items:
+            update = {key: item[key] for key in ("kind", "id", "version")}
+            update["seen"] = True
+            self.api(route, update, user="other", expected=403)
+            self.api(route, update, user="reader")
+        self.assertEqual(self.api(route, user="reader")["items"], [])
+        history = self.api(route + "?state=seen&type=notice&q=trace", user="reader")["items"]
+        self.assertEqual([item["title"] for item in history], ["Run baseline"])
+        self.api("/api/documents", {**data, **saved, "markdown": "@reader, check the new result."})
+        self.assertEqual([item["type"] for item in self.api(route, user="reader")["items"]], ["mention"])
+        task = history[0]
+        self.api(route, {"kind": task["kind"], "id": task["id"], "version": task["version"], "seen": False},
+                 user="reader")
+        self.assertEqual(len(self.api(route, user="reader")["items"]), 2)
+
     def test_paper_reply_mentions_respect_ancestors_and_focus_older_threads(self):
         root = self.api("/api/comments", {"paper_id": self.paper, "body": "Baseline",
                                          "audience": "owner"})["comment_id"]

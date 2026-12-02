@@ -38,7 +38,8 @@ async function editor(api) {
   form.reset = () => {
     for (const field of Object.values(form.elements)) field.value = '';
   };
-  vm.runInNewContext(source, {document: {getElementById, createElement: element}, api});
+  vm.runInNewContext(source, {document: {getElementById, createElement: element}, api,
+    URLSearchParams, location: {search: ''}});
   await new Promise(setImmediate);
   const editListedTask = () => list.children[0].children[0].children[1].listeners.click();
   editListedTask();

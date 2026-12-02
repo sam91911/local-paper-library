@@ -1,6 +1,8 @@
 """Resolve usernames in saved content and list mentions with current access checks."""
 
+import hashlib
 import re
+from datetime import datetime, timezone
 
 from . import sharing
 
@@ -15,6 +17,11 @@ SCHEMA = (
         document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
         account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         PRIMARY KEY(account_id,document_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS inbox_seen (
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        item_kind TEXT NOT NULL, item_id INTEGER NOT NULL, item_version TEXT NOT NULL,
+        PRIMARY KEY(account_id,item_kind,item_id)
     )""",
     "CREATE INDEX IF NOT EXISTS comment_mentions_content ON comment_mentions(comment_id)",
     "CREATE INDEX IF NOT EXISTS document_mentions_content ON document_mentions(document_id)",
@@ -39,11 +46,11 @@ def sync(db, kind, content_id, author_id, content):
                    ((content_id, recipient) for recipient in recipients - {None, author_id}))
 
 
-def inbox(db, account):
+def mention_items(db, account):
     from . import library
 
     rows = db.execute(sharing.PAPER_SCOPE + """
-        SELECT 'comment' AS item_kind,c.id AS id,c.paper_id,c.document_id,c.updated AS updated,SUBSTR(c.body,1,500) AS body,
+        SELECT 'comment' AS item_kind,c.id AS id,c.paper_id,c.document_id,c.updated AS updated,c.body AS body,
                d.kind AS document_kind,d.source_url,COALESCE(d.title,NULLIF(p.title,''),'Paper') AS title,
                a.username AS author
         FROM comment_mentions m JOIN comments c ON c.id=m.comment_id
@@ -53,7 +60,7 @@ def inbox(db, account):
         WHERE m.account_id=:viewer AND c.deleted=0 AND
           (d.id IS NOT NULL OR (p.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM archived_papers x WHERE x.paper_id=p.id)))
         UNION ALL
-        SELECT 'document',d.id,NULL,d.id,d.updated,SUBSTR(d.markdown,1,500),d.kind,d.source_url,d.title,a.username
+        SELECT 'document',d.id,NULL,d.id,d.updated,d.markdown,d.kind,d.source_url,d.title,a.username
         FROM document_mentions m JOIN visible_documents d ON d.id=m.document_id
         JOIN accounts a ON a.id=d.owner_id WHERE m.account_id=:viewer
         ORDER BY updated DESC,id DESC,item_kind
@@ -70,9 +77,133 @@ def inbox(db, account):
             url = f"/{page}?document={row['document_id']}"
         if comment:
             url += f"&comment={row['id']}#comment-{row['id']}"
-        result.append({"kind": row["item_kind"], "id": row["id"], "title": row["title"],
-                       "author": row["author"], "updated": row["updated"], "url": url,
+        version = hashlib.sha256((str(row["updated"]) + "\n" + row["title"] + "\n" + row["body"]).encode()).hexdigest()
+        result.append({"search_body": row["body"], "type": "mention", "kind": row["item_kind"], "id": row["id"], "title": row["title"],
+                       "author": row["author"], "updated": row["updated"], "url": url, "version": version,
                        "excerpt": " ".join(row["body"].split())[:240]})
-        if len(result) == 50:
-            break
-    return {"mentions": result}
+    return result
+
+
+def document_link(db, document_id):
+    row = db.execute("SELECT kind,source_url FROM documents WHERE id=?", (document_id,)).fetchone()
+    page = "documents"
+    if row:
+        if row["kind"] == "discussion":
+            page = "discussions"
+        elif row["source_url"]:
+            page = "news"
+    return f"/{page}?document={document_id}"
+
+
+def notice_items(db, account):
+    from . import agent_goals, reviews
+
+    viewer = account["id"]
+    for row in db.execute(
+        "SELECT t.*, a.username AS author FROM tasks t JOIN accounts a ON a.id=t.owner_id "
+        "WHERE t.assignee_id=? AND t.owner_id<>?", (viewer, viewer),
+    ):
+        yield {"kind": "task", "id": row["id"], "version": str(row["revision"]),
+               "title": row["title"], "search_body": row["description"],
+               "excerpt": row["description"][:240], "author": row["author"],
+               "updated": None, "url": f"/tasks?task={row['id']}"}
+    agent = account["role"] in reviews.AI_ROLES
+    scope = "agent_id" if agent else "requester_id"
+    for row in db.execute(
+        f"SELECT r.*, a.username AS author FROM review_requests r "
+        f"JOIN accounts a ON a.id=r.{'requester_id' if agent else 'agent_id'} "
+        f"WHERE r.{scope}=?", (viewer,),
+    ):
+        try:
+            reviews.check_read_access(db, account, row, is_agent=agent)
+        except (sharing.AccessDenied, ValueError):
+            continue
+        target_id = row["target_id"]
+        if row["kind"] == "paper":
+            url = f"/papers?paper={target_id}"
+        elif row["kind"] == "document":
+            url = document_link(db, target_id)
+        else:
+            comment = db.execute("SELECT paper_id,document_id FROM comments WHERE id=?", (target_id,)).fetchone()
+            if comment is None:
+                continue
+            url = (f"/papers?paper={comment['paper_id']}" if comment["paper_id"] is not None
+                   else document_link(db, comment["document_id"]))
+            url += f"&comment={target_id}#comment-{target_id}"
+        yield {"kind": "review", "id": row["id"], "version": row["status"],
+               "title": f"{row['kind'].capitalize()} review {row['status']}", "excerpt": row["response"][:240],
+               "search_body": row["response"], "author": row["author"], "updated": None, "url": url}
+    for row in agent_goals.scoped_rows(db, account):
+        try:
+            goal = agent_goals.summary(db, account, row)
+        except LookupError:
+            continue
+        if goal["source_unavailable"]:
+            continue
+        yield {"kind": "goal", "id": goal["id"], "version": str(goal["revision"]),
+               "title": f"Agent goal {goal['status']}", "excerpt": goal["objective"][:240],
+               "search_body": goal["objective"],
+               "author": goal["requester"], "updated": goal["updated"], "url": f"/agent-goals?id={goal['id']}"}
+
+
+def items(db, account, category):
+    if category != "notice":
+        yield from mention_items(db, account)
+    if category != "mention":
+        yield from (dict(item, type="notice") for item in notice_items(db, account))
+
+
+def time_order(value):
+    if isinstance(value, str):
+        try:
+            timestamp = datetime.fromisoformat(value)
+            return (timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            return 0
+    return value or 0
+
+
+def inbox(db, account, *, state="unseen", category="all", query="", offset=0):
+    if state not in ("all", "seen", "unseen") or category not in ("all", "mention", "notice"):
+        raise ValueError("Choose a valid inbox status and type.")
+    if len(query) > 200:
+        raise ValueError("Use a search query of up to 200 characters.")
+    seen = {(row["item_kind"], row["item_id"]): row["item_version"] for row in db.execute(
+        "SELECT item_kind,item_id,item_version FROM inbox_seen WHERE account_id=?", (account["id"],)
+    )}
+    result = []
+    query = query.strip().casefold()
+    for item in items(db, account, category):
+        item["seen"] = seen.get((item["kind"], item["id"])) == item["version"]
+        if state != "all" and item["seen"] != (state == "seen"):
+            continue
+        search_body = item.pop("search_body")
+        if query and query not in " ".join([item["title"], search_body, item["author"] or ""]).casefold():
+            continue
+        result.append(item)
+    result.sort(key=lambda item: item["id"], reverse=True)
+    result.sort(key=lambda item: time_order(item["updated"]), reverse=True)
+    return {"items": result[offset:offset + 50],
+            "next_offset": offset + 50 if len(result) > offset + 50 else None}
+
+
+def set_seen(db, account, data):
+    kind, item_id = data.get("kind"), data.get("id")
+    version, seen = data.get("version"), data.get("seen")
+    if kind not in ("comment", "document", "task", "review", "goal") or type(item_id) is not int or type(seen) is not bool:
+        raise ValueError("Choose an inbox item and seen status.")
+    category = "mention" if kind in ("comment", "document") else "notice"
+    match = next((item for item in items(db, account, category) if item["kind"] == kind and item["id"] == item_id), None)
+    if match is None:
+        raise sharing.AccessDenied
+    if version != match["version"]:
+        raise sharing.EditConflict("This inbox item changed. Refresh and try again.")
+    key = (account["id"], kind, item_id)
+    if seen:
+        db.execute("INSERT INTO inbox_seen(account_id,item_kind,item_id,item_version) VALUES (?,?,?,?) "
+                   "ON CONFLICT (account_id,item_kind,item_id) DO UPDATE SET item_version=excluded.item_version",
+                   (*key, version))
+    else:
+        db.execute("DELETE FROM inbox_seen WHERE account_id=? AND item_kind=? AND item_id=? AND item_version=?",
+                   (*key, version))
+    return {"seen": seen}

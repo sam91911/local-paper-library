@@ -7,6 +7,10 @@ from importlib.resources import files
 from . import sharing
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS default_skill_override (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    title TEXT NOT NULL, description TEXT NOT NULL, markdown TEXT NOT NULL, revision INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS skills (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL REFERENCES accounts(id),
@@ -34,13 +38,68 @@ ACCESS = sharing.access_sql("s.owner_id", "s.audience", "skill", "s.id")
 OWNER = sharing.owner_sql("s.owner_id")
 PAGE_SIZE = 50
 MAX_ID = 2**63 - 1
+PROMPTS = files(__package__).joinpath("web", "prompts")
 DEFAULT_SKILL = {
     "id": "default",
     "title": "Use the Paper Library API",
-    "description": "Connect an AI account to this library and work on tasks, reviews, and goals.",
-    "tags": ["API", "Review"],
-    "markdown": files(__package__).joinpath("web", "prompts", "default-skill.md").read_text(encoding="utf-8"),
+    "description": "Read the unseen queue and select only the skills needed for the work.",
+    "tags": ["API"],
+    "markdown": PROMPTS.joinpath("default-skill.md").read_text(encoding="utf-8"),
+    "revision": 1,
 }
+BUILTIN_SKILLS = {
+    "comment": ("Read and write comments", "Inspect a thread, respond to a mention, and cite sources."),
+    "commit": ("Prepare a Git commit", "Review changes, run tests, and record a commit SHA."),
+    "merge": ("Merge project branches", "Check authorization and branch tips, verify and publish a merge."),
+    "task": ("Manage tasks", "Find, hand off, update, or close a personal task."),
+    "project": ("Manage projects", "Check project access and find the repository and branches."),
+    "project-issue": ("Track project issues", "Create, update, and close issues in a project."),
+    "experiment": ("Run computational experiments", "Claim compute work and record runs, artifacts, and results."),
+    "physical-experiment": ("Track physical experiments", "Prepare a hardware proposal and record actual measurements."),
+    "write-skill": ("Write reusable skills", "Create or revise a searchable skill with clear triggers."),
+    "write-news": ("Write research news", "Verify public sources and publish a research synthesis."),
+    "review": ("Review assigned material", "Read the assigned source and range and submit a review."),
+    "write-logs": ("Write progress and completion logs", "Record work status, evidence, checks, and next actions."),
+    "metrics": ("Verify and correct paper metrics", "Trace extracted values to the source and record corrections."),
+    "goal": ("Work on agent goals", "Claim, resume, submit, or advance an assigned goal."),
+}
+
+
+def default_skill(db, account):
+    row = db.execute("SELECT title,description,markdown,revision FROM default_skill_override WHERE id=1").fetchone()
+    return {**DEFAULT_SKILL, **(dict(row) if row else {}), "can_manage": account["role"] == "user"}
+
+
+def save_default(db, account, data):
+    if account["role"] != "user":
+        raise sharing.AccessDenied
+    current = default_skill(db, account)
+    revision = data.get("revision")
+    if type(revision) is not int or revision != current["revision"]:
+        raise sharing.EditConflict("The default skill changed. Reload it and try again.")
+    values = tuple(text(data.get(key, current[key]), key, limit, required=key != "description").strip()
+                   for key, limit in (("title", 160), ("description", 500), ("markdown", 50000)))
+    if revision == 1:
+        changed = db.execute("INSERT INTO default_skill_override(id,title,description,markdown,revision) "
+                             "VALUES (1,?,?,?,2) ON CONFLICT (id) DO NOTHING", values)
+    else:
+        changed = db.execute("UPDATE default_skill_override SET title=?,description=?,markdown=?,revision=revision+1 "
+                             "WHERE id=1 AND revision=?", (*values, revision))
+    if changed.rowcount != 1:
+        raise sharing.EditConflict("The default skill changed. Reload it and try again.")
+    return default_skill(db, account)
+
+
+def builtin_summary(key):
+    title, description = BUILTIN_SKILLS[key]
+    return {"id": key, "title": title, "description": description, "tags": ["API"]}
+
+
+def builtin_detail(key):
+    if key in BUILTIN_SKILLS:
+        return {**builtin_summary(key),
+                "markdown": PROMPTS.joinpath(f"skill-{key}.md").read_text(encoding="utf-8")}
+    return None
 
 
 def text(value, label, limit, *, required=False):
@@ -79,6 +138,26 @@ def list_skills(db, account, *, query="", tag="", after=0, archived=False):
     return {
         "skills": [result(row) for row in rows[:PAGE_SIZE]],
         "next_after": rows[PAGE_SIZE - 1]["id"] if len(rows) > PAGE_SIZE else None,
+    }
+
+
+def skill_menu(db, account, *, after=0):
+    page = list_skills(db, account, after=after)
+    rows = page["skills"]
+    if not after:
+        rows = [default_skill(db, account), *(builtin_summary(key) for key in BUILTIN_SKILLS), *rows]
+    return {
+        "skills": [
+            {
+                "id": row["id"],
+                "title": row["title"],
+                "description": row["description"],
+                "tags": row["tags"],
+                "api_path": f"/api/skills/{row['id']}",
+            }
+            for row in rows
+        ],
+        "next_after": page["next_after"],
     }
 
 

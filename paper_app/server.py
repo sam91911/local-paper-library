@@ -35,7 +35,9 @@ from .pdf import import_pdf, spreadsheet_text
 WEB_ROOT = Path(__file__).resolve().with_name("web")
 PAGE = ("index.html", "text/html; charset=utf-8")
 ASSETS = {
-    "/": PAGE,
+    "/": ("home.html", "text/html; charset=utf-8"),
+    "/compare": PAGE,
+    "/assets/home.js": ("home.js", "text/javascript; charset=utf-8"),
     "/papers": PAGE,
     "/public-library": ("public-library.html", "text/html; charset=utf-8"),
     "/assets/public-library.js": ("public-library.js", "text/javascript; charset=utf-8"),
@@ -581,10 +583,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500 if action == "file" else 400, {"error": str(error)})
             except storage.ERRORS:
                 self.send_json(500, {"error": "Could not read this file."})
-        elif route in ("/api/usernames", "/api/agent-options", "/api/document", "/api/mentions"):
+        elif route in ("/api/usernames", "/api/agent-options", "/api/document", "/api/mentions", "/api/inbox"):
             try:
                 with library.connect(self.server.database) as db:
-                    if route in ("/api/document", "/api/mentions"):
+                    if route in ("/api/document", "/api/mentions", "/api/inbox"):
                         storage.begin(db)
                     account = self.require_account(db)
                     if route == "/api/document":
@@ -597,7 +599,13 @@ class Handler(BaseHTTPRequestHandler):
                         items = sharing.attach_recipients(db, "document", [dict(document)], account)
                         data = {"document": tags.attach(db, "document", [document_context.detail(db, account, items[0])])[0]}
                     elif route == "/api/mentions":
-                        data = mentions.inbox(db, account)
+                        data = {"mentions": mentions.inbox(db, account, state="all", category="mention")["items"]}
+                    elif route == "/api/inbox":
+                        params = parse_qs(url.query)
+                        offset = skills.query_id(params.get("offset", ["0"])[0], optional=True)
+                        data = mentions.inbox(db, account, state=params.get("state", ["unseen"])[0],
+                                              category=params.get("type", ["all"])[0],
+                                              query=params.get("q", [""])[0], offset=offset)
                     elif route == "/api/usernames":
                         params = parse_qs(url.query)
                         data = accounts.suggest_usernames(db, params.get("q", [""])[0],
@@ -610,6 +618,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Sign in to continue."})
             except LookupError:
                 self.send_json(404, {"error": "This document is unavailable."})
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
             except storage.ERRORS as error:
                 LOG.error("Database read failed (%s)", type(error).__name__)
                 self.send_json(500, {"error": "Could not read the library database"})
@@ -722,6 +732,7 @@ class Handler(BaseHTTPRequestHandler):
     def read_unseen(self, url):
         try:
             params = parse_qs(url.query, keep_blank_values=True)
+            inbox_offset = skills.query_id(params.get("inbox_offset", ["0"])[0], optional=True)
             before = skills.query_id(params["before"][0]) if "before" in params else None
             with library.connect(self.server.database) as db:
                 storage.begin(db)
@@ -740,7 +751,10 @@ class Handler(BaseHTTPRequestHandler):
                                                     "creator", "due_on", "issue_url")}
                         for task in tasks.read(db, account, actionable=True)["tasks"]
                     ]
-                    data.update(mentions.inbox(db, account))
+                    inbox = mentions.inbox(db, account, offset=inbox_offset)
+                    data["mentions"] = [item for item in inbox["items"] if item["type"] == "mention"]
+                    data["notices"] = [item for item in inbox["items"] if item["type"] == "notice"]
+                    data["next_inbox_offset"] = inbox["next_offset"]
                     data["reviews"] = [
                         {key: review[key] for key in ("id", "kind", "target_id", "position",
                                                       "source_format", "end_page", "whole_pdf")
@@ -851,7 +865,11 @@ class Handler(BaseHTTPRequestHandler):
                 storage.begin(db)
                 account = self.require_account(db)
                 if url.path == "/api/skills/default":
-                    data = {"skill": skills.DEFAULT_SKILL}
+                    data = {"skill": skills.default_skill(db, account)}
+                elif url.path == "/api/skills/menu":
+                    params = parse_qs(url.query, keep_blank_values=True)
+                    after = skills.query_id(params.get("after", [""])[0], optional=True)
+                    data = skills.skill_menu(db, account, after=after)
                 elif url.path == "/api/skills":
                     params = parse_qs(url.query, keep_blank_values=True)
                     archived = params.get("archived", ["0"])[0]
@@ -862,8 +880,11 @@ class Handler(BaseHTTPRequestHandler):
                         after=skills.query_id(params.get("after", [""])[0], optional=True), archived=archived == "1",
                     )
                 else:
-                    skill_id = skills.query_id(url.path.removeprefix("/api/skills/"))
-                    data = {"skill": skills.detail(db, account, skill_id)}
+                    key = url.path.removeprefix("/api/skills/")
+                    skill = skills.builtin_detail(key)
+                    if skill is None:
+                        skill = skills.detail(db, account, skills.query_id(key))
+                    data = {"skill": skill}
             self.send_json(200, data)
         except accounts.SignInRequired:
             self.send_json(401, {"error": "Sign in to continue."})
@@ -1146,12 +1167,16 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "withdraw":
                 return reviews.withdraw(db, account, data)
             raise ValueError("Choose create, complete, or withdraw.")
+        if self.path == "/api/skills/default":
+            return {"skill": skills.save_default(db, self.require_account(db), data)}
         if self.path == "/api/skills":
             return {"skill": skills.save(db, self.require_account(db), data)}
         if self.path == "/api/logs":
             return activity.create_log(db, self.require_account(db), data)
         if self.path == "/api/project-issues":
             return activity.write_issue(db, self.require_account(db), data)
+        if self.path == "/api/inbox":
+            return mentions.set_seen(db, self.require_account(db), data)
         if self.path == "/api/tasks":
             return tasks.update(db, self.require_account(db), data)
         if self.path == "/api/research-goals":
