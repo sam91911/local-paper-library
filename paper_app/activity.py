@@ -1,5 +1,7 @@
 """Running logs and issue threads stored within their workspace or project."""
 
+import subprocess
+
 from . import accounts, findings, project_browser, projects, sharing, skills
 
 SCHEMA = (
@@ -136,7 +138,10 @@ def read_issues(db, account, project_id, *, item_id=None, before=None, status=No
         issue = dict(_issue(db, project_id, item_id))
         issue["can_delete"] = sharing.is_owner(db, account, issue.pop("author_id"))
         result["issue"] = issue
-        result["commits"], result["commits_truncated"] = project_browser.referencing_commits(db, project, item_id)
+        try:
+            result["commits"], result["commits_truncated"] = project_browser.referencing_commits(db, project, item_id)
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            result.update(commits=[], commits_truncated=False, commits_unavailable=True)
         result["comments"], result["next_before"] = _page(
             db, "c.id,c.body,c.created,a.username AS author",
             "project_issue_comments c JOIN accounts a ON a.id=c.author_id",

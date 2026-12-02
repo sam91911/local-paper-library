@@ -242,6 +242,34 @@ class ProjectTests(unittest.TestCase):
         self.assertFalse(detail["commits_truncated"])
         self.api(f"{path}?project_id={project_id}&id={other}", user="reader", expected=404)
 
+    def test_issue_and_comments_remain_available_on_git_scan_failure(self):
+        project_id = self.project["id"]
+        with library.connect(self.database) as db:
+            owner = db.execute("SELECT id,role FROM accounts WHERE username='owner'").fetchone()
+        push_initial_project_commit(self.database, project_id, owner)
+        path = f"/api/project-issues?project_id={project_id}"
+        issue = self.api("/api/project-issues", {
+            "project_id": project_id, "title": "Keep issue visible", "body": "Track progress.",
+        })["id"]
+        self.api("/api/project-issues", {
+            "project_id": project_id, "id": issue, "action": "comment", "body": "Still readable.",
+        })
+        self.share("reader", "read")
+        failures = (
+            patch("paper_app.project_browser.shutil.which", return_value=None),
+            patch("paper_app.project_browser.bounded_git", side_effect=subprocess.TimeoutExpired(["git", "log"], 8)),
+        )
+        for failure in failures:
+            with self.subTest(failure=failure.attribute), failure as scan:
+                detail = self.api(f"{path}&id={issue}", user="reader")
+                self.assertEqual(detail["issue"]["body"], "Track progress.")
+                self.assertEqual([item["body"] for item in detail["comments"]], ["Still readable."])
+                self.assertEqual(detail["commits"], [])
+                self.assertTrue(detail["commits_unavailable"])
+                self.assertFalse(detail["commits_truncated"])
+                if failure.attribute == "bounded_git":
+                    self.assertEqual(scan.call_args.args[1][0], "log")
+
     def test_search_matches_literal_text_and_enforces_limits_and_access(self):
         from urllib.parse import urlencode
 

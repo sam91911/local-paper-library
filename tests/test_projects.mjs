@@ -785,3 +785,40 @@ test("issue references link only visible IDs and treat the commit message as tex
     {tag: "a", text: "#12", href: "/project-issues?project_id=2&id=12"}, ", ",
     {tag: "a", text: "issue 12", href: "/project-issues?project_id=2&id=12"}, ", #30"]);
 });
+
+test("issue detail distinguishes unavailable commit references from an empty scan", async () => {
+  const source = readFileSync(new URL("../paper_app/web/project-issues.js", import.meta.url), "utf8");
+  for (const [unavailable, message] of [
+    [true, "Commit references are unavailable right now"],
+    [undefined, "No references found in recent default-branch commits."],
+  ]) {
+    const elements = new Map();
+    const element = () => ({
+      children: [],
+      append(child) { this.children.push(child); },
+      addEventListener() {},
+    });
+    const document = {
+      createElement: element,
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, element());
+        return elements.get(id);
+      },
+    };
+    const api = async route => route === "account" ? {account: {id: 1}} : {
+      project_title: "Research",
+      issue: {id: 2, title: "Keep issue visible", body: "Track progress."},
+      comments: [{body: "Still readable."}],
+      commits: [],
+      commits_unavailable: unavailable,
+    };
+    await vm.runInNewContext(source, {
+      api, document, location: {search: "?project_id=1&id=2"}, URLSearchParams,
+      formatTimestamp: () => "",
+    });
+    assert.equal(elements.get("issue-status").textContent, undefined);
+    assert.equal(elements.get("issue-body").textContent, "Track progress.");
+    assert.equal(elements.get("issue-commits").children[0].textContent, message);
+    assert.equal(elements.get("issue-list").children[0].children[1].textContent, "Still readable.");
+  }
+});
