@@ -554,14 +554,20 @@ window.addEventListener("popstate", () => {
   if (current && String(current.id) === id) restoreRepositoryLocation(current);
   else run(() => selectProject(id));
 });
-picker.addEventListener("change", () => run(async () => {
-  try {
-    await selectProject(picker.value);
-  } catch (error) {
+picker.addEventListener("change", () => {
+  if (busy) {
     picker.value = current?.id || "";
-    throw error;
+    return;
   }
-}));
+  return run(async () => {
+    try {
+      await selectProject(picker.value);
+    } catch (error) {
+      picker.value = current?.id || "";
+      throw error;
+    }
+  });
+});
 byId("project-refresh").addEventListener("click", () => run(() => loadProjects()));
 byId("project-delete").addEventListener("click", () => run(async () => {
   const project = current;

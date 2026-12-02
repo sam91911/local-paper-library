@@ -147,6 +147,10 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   pendingSave = new Promise(resolve => { finishSave = resolve; });
   edit.elements.description.value = "Second save";
   submit();
+  picker.value = "3";
+  await picker.listeners.change();
+  assert.equal(String(picker.value), "2", "the picker stays on the displayed project during a save");
+  assert.equal(location.search, "?id=2");
   edit.elements.description.value = "Typed while saving";
   finishSave();
   await settle();
