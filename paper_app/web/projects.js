@@ -324,6 +324,7 @@ function renderBrowser(result, commit) {
     const copyPermalink = browserButton(revision, "Copy permalink", async () => {
       const initialFocus = document.activeElement;
       const attempt = ++latestAttempt;
+      permalinkStatus.textContent = "";
       try {
         await navigator.clipboard.writeText(url);
         if (request !== browserRequest || attempt !== latestAttempt) return;

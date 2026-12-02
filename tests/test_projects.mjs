@@ -321,6 +321,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   let rejectEarlierCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectEarlierCopy = reject; });
   const earlierCopy = copyPermalink.listeners.click();
+  assert.equal(control("project-permalink-status").textContent, "",
+    "a pending permalink copy clears the previous success message");
   clipboard.writeText = writeText;
   await copyPermalink.listeners.click();
   assert.equal(copied.pop(), location.origin + permalink.href);
