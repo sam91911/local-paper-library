@@ -351,6 +351,7 @@ tbody tr:hover { background: var(--accent-soft); }
 #add-comment label + label { margin-top: .65rem; }
 .comment-time { color: var(--muted); font-size: .85rem; margin: .15rem 0 .5rem; }
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-markdown { min-width: 0; overflow-wrap: anywhere; }
 
 .paper-comment.reply {
   --indent: clamp(.45rem, 1.5vw, 1.1rem);
@@ -438,7 +439,7 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .markdown-table .markdown-align-center { text-align: center; }
 .markdown-table .markdown-align-right { text-align: right; }
 .project-preview pre { margin: 0; }
-.document-preview pre {
+:is(.document-preview, .comment-markdown) pre {
   padding: .7rem;
   border-radius: .4rem;
   background: var(--soft);

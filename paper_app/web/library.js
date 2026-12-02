@@ -421,6 +421,13 @@ function voteControls(parent, item, payload, status, changed = () => {}) {
   }
 }
 
+function renderLibraryMarkdown(parent, markdown, area, options) {
+  const onLink = area ? (link, url) => {
+    if (pdfPattern.test(url)) inlinePdfLink(link, area, url, link.textContent);
+  } : undefined;
+  renderMarkdownBlocks(parent, markdown, (block, text) => appendMarkdownInline(block, text, onLink), options);
+}
+
 function renderComments(comments, summary, items, host, area, status, onReply) {
   comments.replaceChildren();
   summary.textContent = `Comments (${items.length})`;
@@ -456,7 +463,8 @@ function renderComments(comments, summary, items, host, area, status, onReply) {
     if (comment.parent_id) {
       add(article, "a", "In reply to parent comment", "parent-comment-link").href = `#comment-${comment.parent_id}`;
     }
-    add(article, "p", comment.body, "comment-body");
+    renderLibraryMarkdown(add(article, "div", undefined, "comment-markdown"),
+      comment.body, area, {preserveLineBreaks: true});
     showSchedule(article, comment.scheduled_at);
     if (comment.finding_id) {
       add(article, "a", `Finding #${comment.finding_id}`).href =
@@ -1881,8 +1889,8 @@ function showAgentReview(review, view) {
   agentWithdraw.hidden = !pending;
   agentWithdraw.disabled = false;
   syncAgentChoice();
-  agentResult.hidden = !review.response;
-  agentResult.textContent = pending ? "" : review.response;
+  agentResult.hidden = pending || !review.response;
+  renderLibraryMarkdown(agentResult, agentResult.hidden ? "" : review.response, undefined, {preserveLineBreaks: true});
   agentStatus.textContent = pending ? `Waiting for ${review.agent} to pick up review #${review.id}.`
     : review.status === "withdrawn" ? `Review #${review.id} withdrawn.`
     : review.status === "failed" ? "The AI account could not complete the review."
@@ -1919,7 +1927,7 @@ async function openAgent(kind, id, label, position = "") {
   syncAgentPages();
   agentPost.checked = true;
   agentResult.hidden = true;
-  agentResult.textContent = "";
+  agentResult.replaceChildren();
   agentStatus.textContent = "";
   agentReviewId = undefined;
   agentWithdraw.hidden = true;

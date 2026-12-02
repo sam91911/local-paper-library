@@ -229,61 +229,8 @@ function renderDiscussionMeta(item) {
   }
 }
 
-const documentInlineMarkdown = new RegExp([
-  String.raw`\\(?<escape>[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])`,
-  String.raw`(?<!\x60)(?<ticks>\x60+)(?!\x60)(?<code>.+?)(?<!\x60)\k<ticks>(?!\x60)`,
-  String.raw`(?<image>!)?\[(?<label>(?:\\.|[^\[\]\\])+)\]\((?<href><[^<>\s]+>|(?:[^\s()\\<>]|\\[()\\]|\([^()\s]*\))+)\)`,
-  String.raw`\*\*(?<bold>[^*\s](?:[^*]*?[^*\s])?)\*\*`,
-  String.raw`(?<![\p{L}\p{N}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}_])`,
-  String.raw`(?<!\*)\*(?<italic>[^*\s](?:[^*]*?[^*\s])?)\*(?!\*)`,
-  String.raw`(?<![\p{L}\p{N}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}_])`,
-].join("|"), "gu");
-
-function documentMarkdownHref(raw) {
-  const href = raw.replace(/^<|>$/g, "").replace(/\\([()])/g, "$1");
-  if (/[\x00-\x20\x7f\\]/.test(href)) return null;
-  if (/^\/(?!\/)|^#/.test(href)) return href;
-  if (!/^https?:\/\//i.test(href)) return null;
-  try {
-    const url = new URL(href);
-    return url.username || url.password ? null : href;
-  } catch {
-    return null;
-  }
-}
-
-function appendMarkdownLine(parent, line, allowLinks = true) {
-  let offset = 0;
-  for (const match of line.matchAll(documentInlineMarkdown)) {
-    if (match.index > offset) parent.append(line.slice(offset, match.index));
-    const {escape, code, image, label, href, bold, boldUnderscore, italic, italicUnderscore} = match.groups;
-    if (escape !== undefined) {
-      parent.append(escape);
-    } else if (code !== undefined) {
-      const content = code.startsWith(" ") && code.endsWith(" ") && code.trim() ? code.slice(1, -1) : code;
-      add(parent, "code", content);
-    } else if (href !== undefined) {
-      const target = allowLinks && !image ? documentMarkdownHref(href) : null;
-      if (target) {
-        const link = add(parent, "a");
-        appendMarkdownLine(link, label, false);
-        if (pdfPattern.test(target)) inlinePdfLink(link, "document", target, link.textContent);
-        else link.href = target;
-      } else {
-        parent.append(match[0]);
-      }
-    } else {
-      const strongText = bold ?? boldUnderscore;
-      appendMarkdownLine(add(parent, strongText === undefined ? "em" : "strong"),
-        strongText ?? italic ?? italicUnderscore, allowLinks);
-    }
-    offset = match.index + match[0].length;
-  }
-  if (offset < line.length) parent.append(line.slice(offset));
-}
-
 function renderMarkdown(markdown) {
-  renderMarkdownBlocks(documentPreview, markdown, appendMarkdownLine);
+  renderLibraryMarkdown(documentPreview, markdown, "document");
 }
 
 async function ensureSelectedDocument() {

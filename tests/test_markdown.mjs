@@ -41,17 +41,25 @@ test("Markdown renders tables and ordered lists while preserving literal code", 
   assert.deepEqual(paragraph.children, ["<em>literal HTML</em>"]);
 });
 
-test("Document Markdown renders report emphasis and links and preserves its PDF viewer", () => {
+test("Documents, comments, and AI review replies share safe Markdown formatting", () => {
   const documentSource = readFileSync(new URL("../paper_app/web/documents.js", import.meta.url), "utf8");
-  const inline = documentSource.slice(documentSource.indexOf("const documentInlineMarkdown"),
+  const documentRender = documentSource.slice(documentSource.indexOf("function renderMarkdown("),
     documentSource.indexOf("async function ensureSelectedDocument"));
+  const librarySource = readFileSync(new URL("../paper_app/web/library.js", import.meta.url), "utf8");
+  const commentRender = librarySource.slice(librarySource.indexOf("function renderLibraryMarkdown("),
+    librarySource.indexOf("function showArchive("));
+  const reviewRender = librarySource.slice(librarySource.indexOf("function showAgentReview("),
+    librarySource.indexOf("async function openAgent("));
   function node(tag, text) {
     return {
       tagName: tag.toUpperCase(),
+      dataset: {},
+      setAttribute() {},
       children: text === undefined ? [] : [text],
       get textContent() {
         return this.children.map(child => typeof child === "string" ? child : child.textContent).join("");
       },
+      set textContent(text) { this.children = [text]; },
       replaceChildren() { this.children = []; },
       append(value) { this.children.push(value); },
     };
@@ -61,6 +69,17 @@ test("Document Markdown renders report emphasis and links and preserves its PDF 
   const context = vm.createContext({
     URL,
     documentPreview: preview,
+    libraryData: {account: null},
+    selectedPaper: () => ({id: 9}),
+    formatTimestamp: () => "today",
+    commentAudienceLabel: () => "Owner only",
+    showSchedule() {},
+    agentResult: node("div"),
+    agentStatus: node("p"),
+    agentWithdraw: node("button"),
+    agentPending: false,
+    agentReviewId: undefined,
+    syncAgentChoice() {},
     pdfPattern: /^\/papers\/\d+\/source\.pdf(?:#page=\d+)?$/,
     inlinePdfLink(link, area, target, label) { pdfs.push({link, area, target, label}); },
     add(parent, tag, text) {
@@ -69,7 +88,7 @@ test("Document Markdown renders report emphasis and links and preserves its PDF 
       return child;
     },
   });
-  vm.runInContext(source + "\n" + inline, context);
+  vm.runInContext([source, commentRender, documentRender, reviewRender].join("\n"), context);
 
   context.renderMarkdown([
     "**Research direction.** Measure _energy_ with [**Document 106**](/documents?document=106).",
@@ -92,4 +111,26 @@ test("Document Markdown renders report emphasis and links and preserves its PDF 
   assert.equal(literals.textContent, "[literal](/documents?document=1) · *literal asterisks* · layer_width_bits");
   assert.equal(unsafe.children.every(child => typeof child === "string"), true);
   assert.match(unsafe.textContent, /<img src=x>/);
+
+  const comments = node("div");
+  const summary = node("span");
+  const body = ["**Review** from [Skliar et al.](https://arxiv.org/html/2412.00099)",
+    "Keep the baseline fixed.", "", "- Report perplexity", "- Report transferred bytes"];
+  const item = {id: 15, parent_id: null, doi_refs: [], body: body.join("\n")};
+  for (const area of ["paper", "document"]) {
+    const host = area === "paper" ? {paper_id: 9} : {document_id: 95};
+    context.renderComments(comments, summary, [item], host, area);
+    const rendered = comments.children[0].children[1];
+    assert.equal(rendered.tagName, "DIV");
+    const [paragraph, list] = rendered.children;
+    assert.deepEqual(paragraph.children.filter(child => child.tagName).map(child => child.tagName),
+      ["STRONG", "A", "BR"]);
+    assert.equal(paragraph.children.find(child => child.tagName === "A").href, "https://arxiv.org/html/2412.00099");
+    assert.equal(list.tagName, "UL");
+    assert.deepEqual(list.children.map(child => child.textContent), ["Report perplexity", "Report transferred bytes"]);
+  }
+
+  context.showAgentReview({status: "complete", response: item.body, comment_id: 15}, 1);
+  assert.equal(context.agentResult.hidden, false);
+  assert.equal(context.agentResult.children[0].children[0].tagName, "STRONG");
 });
