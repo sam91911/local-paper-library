@@ -18,6 +18,7 @@ const nextCommits = byId("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
 let account, projects = [], experiments = [], current, busy;
 let recoveringSettings = false;
+let pendingProjectHistory = false;
 
 function add(parent, tag, text) {
   const node = document.createElement(tag);
@@ -36,6 +37,10 @@ async function run(action) {
     status.textContent = error.message;
   } finally {
     busy = false;
+    if (pendingProjectHistory) {
+      pendingProjectHistory = false;
+      await restoreProjectHistory();
+    }
   }
 }
 
@@ -432,7 +437,8 @@ nextCommits.addEventListener("click", () => pageHistory(browserResult?.next_offs
 async function selectProject(id) {
   const {project} = id ? await api(`projects?id=${id}`) : {};
   showProject(project);
-  if ((new URLSearchParams(location.search).get("id") || "") !== String(project?.id || "")) {
+  const locationId = new URLSearchParams(location.search).get("id") || "";
+  if (!pendingProjectHistory && locationId !== String(project?.id || "")) {
     history.replaceState(null, "", (project ? `/projects?id=${project.id}` : "/projects") + location.hash);
   }
 }
@@ -549,11 +555,17 @@ submit("git-token-form", async form => {
   await loadTokens(result);
   status.textContent = "Git token created.";
 });
-window.addEventListener("popstate", () => {
+function restoreProjectHistory() {
+  if (busy) {
+    pendingProjectHistory = true;
+    return;
+  }
   const id = new URLSearchParams(location.search).get("id");
-  if (current && String(current.id) === id) restoreRepositoryLocation(current);
-  else run(() => selectProject(id));
-});
+  if (current && String(current.id) === id) return restoreRepositoryLocation(current);
+  return run(() => selectProject(id));
+}
+
+window.addEventListener("popstate", restoreProjectHistory);
 picker.addEventListener("change", () => {
   if (busy) {
     picker.value = current?.id || "";

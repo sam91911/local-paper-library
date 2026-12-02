@@ -58,6 +58,10 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
           if (listUnavailable) throw new Error("List unavailable");
           return {projects: [project]};
         }
+        if (data.id === 3) {
+          await pendingSave;
+          return {project: {...otherProject, description: data.description}};
+        }
         revisions.push(data.revision);
         if (data.revision !== project.revision) throw Object.assign(new Error("Conflict"), {status: 409});
         await pendingSave;
@@ -210,6 +214,21 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     window.listeners.popstate();
     await settle();
   }
+
+  edit.elements.description.value = "Saved before restoring history";
+  let finishHistorySave;
+  pendingSave = new Promise(resolve => { finishHistorySave = resolve; });
+  submit();
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  assert.match(control("project-title").textContent, /Other project/);
+  finishHistorySave();
+  await settle();
+  assert.equal(String(picker.value), "2", "history navigation resumes once the save finishes");
+  assert.equal(control("project-branch-panel").hidden, false, "the last history destination wins");
+  assert.equal(location.search, "?id=2&view=branches");
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
