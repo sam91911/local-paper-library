@@ -434,10 +434,11 @@ function pageHistory(offset) {
 previousCommits.addEventListener("click", () => pageHistory(browserResult?.previous_offset ?? null));
 nextCommits.addEventListener("click", () => pageHistory(browserResult?.next_offset ?? null));
 
-async function selectProject(id) {
+async function selectProject(id, {fromHistory = false} = {}) {
   const {project} = id ? await api(`projects?id=${id}`) : {};
-  showProject(project);
   const locationId = new URLSearchParams(location.search).get("id") || "";
+  if (fromHistory && pendingProjectHistory && locationId !== (id || "")) return;
+  showProject(project);
   if (!pendingProjectHistory && locationId !== String(project?.id || "")) {
     history.replaceState(null, "", (project ? `/projects?id=${project.id}` : "/projects") + location.hash);
   }
@@ -562,7 +563,7 @@ function restoreProjectHistory() {
   }
   const id = new URLSearchParams(location.search).get("id");
   if (current && String(current.id) === id) return restoreRepositoryLocation(current);
-  return run(() => selectProject(id));
+  return run(() => selectProject(id, {fromHistory: true}));
 }
 
 window.addEventListener("popstate", restoreProjectHistory);

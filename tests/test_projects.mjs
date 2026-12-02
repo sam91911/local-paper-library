@@ -14,6 +14,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   let listUnavailable = false;
   let pendingSave;
   let pendingRecovery;
+  let pendingOtherProject;
   let recoveryReads = 0;
   let recoveryError;
   const otherProject = {...project, id: 3, title: "Other project", description: "Other description"};
@@ -51,7 +52,9 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
         await pendingRecovery;
         if (recoveryError) throw recoveryError;
         return {project};
-      case "projects?id=3": return {project: otherProject};
+      case "projects?id=3":
+        await pendingOtherProject;
+        return {project: otherProject};
       case "projects?id=4": throw new Error("Project unavailable");
       case "projects":
         if (!data) {
@@ -229,6 +232,20 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(String(picker.value), "2", "history navigation resumes once the save finishes");
   assert.equal(control("project-branch-panel").hidden, false, "the last history destination wins");
   assert.equal(location.search, "?id=2&view=branches");
+
+  settings.open = true;
+  edit.elements.description.value = "Draft kept after going Forward";
+  let finishOtherProject;
+  pendingOtherProject = new Promise(resolve => { finishOtherProject = resolve; });
+  location.search = "?id=3";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  finishOtherProject();
+  await settle();
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+  assert.equal(settings.open, true);
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
