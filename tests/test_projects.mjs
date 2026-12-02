@@ -345,6 +345,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     if (url === pinnedFile.replace("experiment%2F7", "main")) {
       return {ok: true, json: async () => ({...responses[pinnedFile], branch: "main"})};
     }
+    if (url === pinnedFile + `&commit=${commit}&blame=true`) {
+      return {ok: true, json: async () => ({...responses[pinnedFile], blame: {truncated: true, groups: [
+        {id: commit, start: 1, author: "Codex", date: "2026-11-30", subject: "Review evidence", lines: ["Review evidence"]},
+      ]}})};
+    }
     const pinnedPage = url === pinnedFile.replace("offset=0", "offset=30") + `&commit=${commit}`;
     const response = pinnedPage ? {...responses[pinnedFile], previous_offset: 0, next_offset: null}
       : url === pinnedFile + `&commit=${commit}` ? responses[pinnedFile] : responses[url];
@@ -565,7 +570,18 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await control("project-code-view").listeners.click();
   assert.equal(new URLSearchParams(location.search).get("path"), path);
   assert.equal(new URLSearchParams(location.search).get("commit"), commit);
-  const commitsLink = control("project-latest-commit").children.findLast(child => child.textContent === "View commits");
+  const blameLink = control("project-latest-commit").children.findLast(child => child.textContent === "Blame");
+  await blameLink.listeners.click({preventDefault() {}});
+  await new Promise(setImmediate);
+  assert.equal(new URLSearchParams(location.search).get("view"), "blame");
+  assert.equal(new URLSearchParams(location.search).get("commit"), commit);
+  const blamePreview = control("project-preview");
+  assert.equal(blamePreview.children[0].children[0].href,
+    `/projects?id=2&branch=experiment%2F7&commit=${commit}&view=diff`);
+  assert.equal(blamePreview.children[1].textContent, "1  Review evidence");
+  assert.match(blamePreview.children[2].textContent, /omitted/);
+  await control("project-code-view").listeners.click();
+  const commitsLink = control("project-latest-commit").children.findLast(child => child.textContent === "History");
   const commitsUrl = new URL(commitsLink.href, location.origin);
   assert.equal(commitsUrl.searchParams.get("branch"), "experiment/7");
   assert.equal(commitsUrl.searchParams.get("commit"), commit);

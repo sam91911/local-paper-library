@@ -140,7 +140,7 @@ function restoreRepositoryLocation(project) {
     if (Object.hasOwn(project.branches, base)) branchBase.value = base;
   }
   const view = matchesProject && params.get("view");
-  setBrowserView(["commits", "branches", "diff", "compare"].includes(view) ? view : "files");
+  setBrowserView(["commits", "branches", "diff", "compare", "blame"].includes(view) ? view : "files");
   loadBrowser(matchesProject ? {
     path: params.get("path") || "", commit: params.get("commit") || undefined,
     offset: Number(params.get("offset")) || 0,
@@ -156,7 +156,7 @@ function browserButton(parent, text, action) {
 
 function setBrowserView(view) {
   browserView = view;
-  const files = view === "files";
+  const files = view === "files" || view === "blame";
   byId("project-code-view").setAttribute("aria-pressed", String(files));
   byId("project-history-view").setAttribute("aria-pressed", String(view === "commits"));
   byId("project-branches-view").setAttribute("aria-pressed", String(view === "branches"));
@@ -216,6 +216,7 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
   if (commit) params.set("commit", commit);
   const line = /^#L([1-9]\d{0,8})$/.exec(location.hash || "")?.[1];
   if (path && line) params.set("line", line);
+  if (browserView === "blame") params.set("blame", "true");
   browserResult = undefined;
   browserStatus.textContent = "Loading repository…";
   for (const id of ["project-path", "project-files", "project-history"]) byId(id).replaceChildren();
@@ -467,12 +468,12 @@ function renderBrowser(result, commit) {
   const breadcrumb = byId("project-path");
   const filesControl = byId("project-code-view");
   const segments = result.path ? result.path.split("/") : [];
-  if (segments.length) repositoryLink(breadcrumb, current.title, {commit}, filesControl);
+  if (segments.length) repositoryLink(breadcrumb, current.title, {commit, view: "files"}, filesControl);
   else add(breadcrumb, "strong", current.title);
   for (const [index, segment] of segments.entries()) {
     breadcrumb.append(" / ");
     if (index === segments.length - 1) add(breadcrumb, "strong", segment);
-    else repositoryLink(breadcrumb, segment, {path: segments.slice(0, index + 1).join("/"), commit}, filesControl);
+    else repositoryLink(breadcrumb, segment, {path: segments.slice(0, index + 1).join("/"), commit, view: "files"}, filesControl);
   }
 
   const revision = byId("project-latest-commit");
@@ -481,8 +482,18 @@ function renderBrowser(result, commit) {
     appendIssueReferences(add(revision, "span"), headline.subject || "(no commit message)", headline.issue_refs, current.id);
     revision.append(` · ${headline.author} · `);
   }
-  repositoryLink(revision, "View commits",
-    {path: result.path, commit, view: "commits"}, byId("project-history-view"));
+  const pinned = {path: result.path, commit: result.commit, branch: result.branch};
+  repositoryLink(revision, result.kind === "file" ? "History" : "View commits",
+    result.kind === "file" ? {...pinned, view: "commits"} : {path: result.path, commit, view: "commits"},
+    byId("project-history-view"));
+  if (result.kind === "file") {
+    revision.append(" · ");
+    if (browserView === "blame" || browserView === "commits") {
+      repositoryLink(revision, "File", {...pinned, view: "files"}, filesControl);
+      revision.append(" · ");
+    }
+    repositoryLink(revision, "Blame", {...pinned, view: "blame"}, filesControl);
+  }
   if (browserView === "files") {
     revision.append(" · ");
     const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
@@ -547,7 +558,9 @@ function renderBrowser(result, commit) {
   } else {
     const preview = byId("project-preview");
     preview.hidden = false;
-    if (result.excerpt) {
+    if (browserView === "blame") {
+      renderBlame(preview, result);
+    } else if (result.excerpt) {
       renderLinePreview(preview, result.excerpt.text, location.hash, result.excerpt.line);
       add(preview, "p", `Line ${result.excerpt.line} · Full file exceeds the preview limit.`);
     } else if (result.preview === "text" && renderLinePreview(preview, result.text, location.hash)) {
@@ -564,6 +577,23 @@ function renderBrowser(result, commit) {
   }
 
   renderHistory(result);
+}
+
+function renderBlame(preview, {blame, branch}) {
+  preview.replaceChildren();
+  if (blame.unavailable) {
+    add(preview, "p", blame.unavailable);
+    return;
+  }
+  if (!blame.groups.length) add(preview, "p", "Empty file");
+  for (const group of blame.groups) {
+    const attribution = add(preview, "p", "", "record-byline");
+    repositoryLink(attribution, group.id.slice(0, 12), {branch, commit: group.id, view: "diff"});
+    attribution.append(` · ${group.author} · ${formatTimestamp(new Date(group.date))} · ${group.subject}`);
+    const lines = group.lines.map((line, index) => `${group.start + index}  ${line}`);
+    add(preview, "pre", lines.join("\n"));
+  }
+  if (blame.truncated) add(preview, "p", "Additional lines omitted by the blame limit.");
 }
 
 function renderHistory(result) {
@@ -586,7 +616,7 @@ function renderHistory(result) {
 
 branchPicker.addEventListener("change", () => {
   const path = browserResult?.path ?? new URLSearchParams(location.search).get("path") ?? "";
-  return navigateBrowser({path, fallbackToRoot: true});
+  return navigateBrowser({path, view: browserView === "blame" ? "files" : browserView, fallbackToRoot: true});
 });
 byId("project-tip").addEventListener("click", () => {
   byId("project-code-view").focus();

@@ -379,10 +379,15 @@ class Handler(BaseHTTPRequestHandler):
                         line = params.get("line", [None])[0]
                         if line is not None and not re.fullmatch(r"[1-9][0-9]{0,8}", line):
                             raise ValueError("Choose a valid source line.")
+                        blame = params.get("blame", ["false"])[0]
+                        if blame not in ("true", "false"):
+                            raise ValueError("Choose true or false for blame.")
+                        if blame == "true" and (not params.get("commit", [""])[0] or not params.get("path", [""])[0]):
+                            raise ValueError("Choose a pinned file for blame.")
                         result = project_browser.read(
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
-                            line=int(line) if line else None,
+                            line=int(line) if line else None, blame=blame == "true",
                         )
                 if route == "/api/project-image":
                     self.send_data(200, image, media_type)

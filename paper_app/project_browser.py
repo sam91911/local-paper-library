@@ -6,6 +6,7 @@ import os
 import selectors
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -14,6 +15,9 @@ from . import git_repos, project_cache, projects
 
 PAGE_SIZE = 25
 PREVIEW_BYTES = 128 * 1024
+BLAME_LINES = 500
+BLAME_BYTES = 512 * 1024
+HISTORY_FIELD_BYTES = 512 * 1024
 
 
 @contextmanager
@@ -217,7 +221,69 @@ def referencing_commits(db, project, issue_id):
     return commits, clipped or count > ISSUE_HISTORY_LIMIT
 
 
-def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None):
+def read_blame(repo, revision, path, contents):
+    if contents["kind"] != "file":
+        return {"groups": [], "truncated": False, "unavailable": "Blame is available for text files."}
+    if contents["preview"] != "text":
+        return {"groups": [], "truncated": False, "unavailable":
+                "Blame is unavailable for binary files." if contents["preview"] == "binary"
+                else "Blame is unavailable for files over the preview size limit."}
+    line_count = contents["text"].count("\n") + int(bool(contents["text"]) and not contents["text"].endswith("\n"))
+    if not line_count:
+        return {"groups": [], "truncated": False}
+    raw, exceeded = bounded_git(repo, ["--literal-pathspecs", "blame", "--line-porcelain",
+                                     "-L", f"1,{min(line_count, BLAME_LINES)}", revision, "--", path],
+                                BLAME_BYTES)
+    if exceeded:
+        return {"groups": [], "truncated": False, "unavailable": "Blame exceeds the output limit."}
+    groups = []
+    for record in raw.decode("utf-8", "replace").split("\n"):
+        if record.startswith("\t"):
+            if not groups or groups[-1]["id"] != oid:
+                groups.append({"id": oid, "start": number, "author": metadata["author"],
+                               "date": datetime.fromtimestamp(int(metadata["author-time"]), timezone.utc).isoformat(),
+                               "subject": metadata["summary"], "lines": []})
+            groups[-1]["lines"].append(record[1:])
+        else:
+            header = re.fullmatch(r"([0-9a-f]{40}) [0-9]+ ([0-9]+)(?: [0-9]+)?", record)
+            if header:
+                oid, number = header[1], int(header[2])
+                metadata = {}
+            else:
+                key, _, value = record.partition(" ")
+                if key in ("author", "author-time", "summary"):
+                    metadata[key] = value
+    return {"groups": groups, "truncated": line_count > BLAME_LINES}
+
+
+def path_history(repo, revision, path, offset):
+    # Git applies --skip before following renames. Page the emitted commits instead.
+    command = ["--literal-pathspecs", "log", "--follow", "-z", "--format=%H%x00%an%x00%aI%x00%s",
+               revision, "--", path]
+    fields = []
+    pending = b""
+    skipped = 0
+    page = []
+    with git_chunks(repo, command) as chunks:
+        for chunk in chunks:
+            *records, pending = (pending + chunk).split(b"\x00")
+            if len(pending) > HISTORY_FIELD_BYTES:
+                raise RuntimeError("Git history field exceeds the output limit.")
+            for record in records:
+                fields.append(record)
+                if len(fields) != 4:
+                    continue
+                if skipped < offset:
+                    skipped += 1
+                else:
+                    page.extend(field.decode("utf-8", "replace") for field in fields)
+                    if len(page) == 4 * (PAGE_SIZE + 1):
+                        return page
+                fields.clear()
+    return page
+
+
+def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None, blame=False):
     project = projects.scope(db, account, project_id)
     refs = json.loads(project["refs"])
     if not refs and not path and commit is None:
@@ -236,9 +302,15 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0, lin
             if name is not None:
                 readme = "/".join(filter(None, (path, name)))
                 contents["readme"] = {"path": readme, **read_path(repo, revision, readme)}
-        history = repo.output("log", "-z", "--format=%H%x00%an%x00%aI%x00%s",
-                              f"--skip={offset}", f"--max-count={PAGE_SIZE + 1}", head, "--")
-        fields = history.decode("utf-8", "replace").split("\x00")[:-1]
+        if blame:
+            contents["blame"] = read_blame(repo, revision, path, contents)
+        if path and contents["kind"] == "file":
+            fields = path_history(repo, revision, path, offset)
+        else:
+            history = repo.output("--literal-pathspecs", "log", "-z", "--format=%H%x00%an%x00%aI%x00%s",
+                                  f"--skip={offset}", f"--max-count={PAGE_SIZE + 1}", revision if path else head,
+                                  "--", *([path] if path else []))
+            fields = history.decode("utf-8", "replace").split("\x00")[:-1]
         commits = []
         for index in range(0, len(fields), 4):
             oid, author, date, subject = fields[index:index + 4]

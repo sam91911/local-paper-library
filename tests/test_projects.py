@@ -215,6 +215,54 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
 
+    def test_path_history_and_pinned_blame(self):
+        project_id = self.project["id"]
+        route = f"/api/project-browser?id={project_id}"
+        day = "2026-01-01 00:00:00"
+        original = b"First\nSecond\n" + b"Unchanged\n" * 500
+        updated = original.replace(b"Second", b"Edited")
+        base_files = {"docs/old.txt": original, "docs/image.bin": b"\0", "docs/large.txt": b"x" * 131073}
+        renamed_files = {name: value for name, value in base_files.items() if name != "docs/old.txt"}
+        renamed_files["docs/current.txt"] = original
+        updated_files = {**renamed_files, "docs/current.txt": updated, "docs/other.txt": b"Other"}
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, [
+                ("Original Author", day, "Original", base_files),
+                ("Renamer", day, "Rename", renamed_files),
+                ("Editor", day, "Edit", updated_files),
+                ("Other", day, "Unrelated", {**updated_files, "README": b"Root"}),
+            ])
+            head = repo.head(ref)
+            edit = repo.output("rev-parse", "main^").decode().strip()
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (f'{{"main":"{head}"}}', git_push.pack_refs(repo, head), project_id))
+
+        self.assertEqual([item["subject"] for item in self.api(route)["history"]],
+                         ["Unrelated", "Edit", "Rename", "Original"])
+        self.assertEqual([item["subject"] for item in self.api(f"{route}&path=docs")["history"]],
+                         ["Edit", "Rename", "Original"])
+        self.assertEqual([item["subject"] for item in self.api(f"{route}&path=docs/current.txt")["history"]],
+                         ["Edit", "Rename", "Original"])
+        self.assertEqual([item["subject"] for item in self.api(f"{route}&path=docs/current.txt&offset=1")["history"]],
+                         ["Rename", "Original"])
+        blame_route = f"{route}&path=docs/current.txt&commit={edit}&blame=true"
+        self.api(blame_route, user="reader", expected=404)
+        self.api(f"{route}&path=docs/current.txt&blame=true", expected=400)
+        self.api(f"{route}&blame=invalid", expected=400)
+        self.share("reader", "read")
+        blame = self.api(blame_route, user="reader")["blame"]
+        self.assertTrue(blame["truncated"])
+        self.assertEqual([(group["start"], group["subject"], len(group["lines"])) for group in blame["groups"]],
+                         [(1, "Original", 1), (2, "Edit", 1), (3, "Original", 498)])
+        self.assertEqual(blame["groups"][1]["lines"], ["Edited"])
+        self.assertEqual(blame["groups"][1]["id"], edit)
+        binary = self.api(f"{route}&path=docs/image.bin&commit={edit}&blame=true")["blame"]
+        self.assertIn("binary", binary["unavailable"])
+        large = self.api(f"{route}&path=docs/large.txt&commit={edit}&blame=true")["blame"]
+        self.assertIn("size limit", large["unavailable"])
+
     @unittest.skipUnless(project_cache.fcntl, "File locking is required")
     def test_project_repository_cache_builds_once_for_concurrent_readers_and_refreshes(self):
         project_id = self.project["id"]
