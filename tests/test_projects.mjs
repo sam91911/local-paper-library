@@ -373,6 +373,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   await new Promise(setImmediate);
   const permalink = control("project-latest-commit").children.find(child => child.textContent === "Permalink");
   assert.equal(permalink.href, `/projects?id=2&branch=experiment%2F7&path=docs%2Freview+notes.txt&commit=${commit}`);
+  const raw = control("project-latest-commit").children.find(child => child.textContent === "Raw");
+  assert.equal(raw.href, `/api/project-raw?id=2&branch=experiment%2F7&commit=${commit}&path=docs%2Freview+notes.txt`);
   const copyPermalink = control("project-latest-commit").children.find(child => child.textContent === "Copy permalink");
   await copyPermalink.listeners.click();
   assert.equal(copied.pop(), location.origin + permalink.href);
@@ -682,6 +684,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(codeControl.focused, true);
   assert.equal(new URLSearchParams(location.search).get("path"), "docs");
   await new Promise(setImmediate);
+  const download = control("project-latest-commit").children.find(child => child.textContent === "Download source");
+  assert.equal(download.href, `/api/project-archive?id=2&branch=experiment%2F7&commit=${commit}`);
   const fileLink = control("project-files").children[1].children[0].children[0];
   codeControl.focused = false;
   fileLink.listeners.click({preventDefault() {}});

@@ -1,5 +1,6 @@
 """Read repository trees and reachable commit history for project collaborators."""
 
+import gzip
 import json
 import re
 import os
@@ -9,7 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import SpooledTemporaryFile, TemporaryDirectory
 
 from . import git_repos, project_cache, projects
 
@@ -18,6 +19,13 @@ PREVIEW_BYTES = 128 * 1024
 BLAME_LINES = 500
 BLAME_BYTES = 512 * 1024
 HISTORY_FIELD_BYTES = 512 * 1024
+RAW_BYTES = 32 * 1024 * 1024
+ARCHIVE_BYTES = 48 * 1024 * 1024
+ARCHIVE_SECONDS = 15
+
+
+class DownloadLimit(ValueError):
+    pass
 
 
 @contextmanager
@@ -74,7 +82,7 @@ def git_chunks(repo, args, *, allowed=(0,), timeout=8):
                           stderr=subprocess.DEVNULL) as process, selectors.DefaultSelector() as selector:
         def read_chunks():
             selector.register(process.stdout, selectors.EVENT_READ)
-            while selector.select(max(0, deadline - time.monotonic())):
+            while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
                 chunk = os.read(process.stdout.fileno(), 16384)
                 if chunk:
                     yield chunk
@@ -469,3 +477,63 @@ def read_image(db, account, project_id, *, branch, commit, path):
     if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
         return "image/webp", raw
     raise LookupError("Unsupported repository image.")
+
+
+@contextmanager
+def download_revision(db, account, project_id, branch, commit):
+    project = projects.scope(db, account, project_id)
+    if not commit:
+        raise ValueError("Choose a specific commit to download.")
+    _, head, revision = resolve_revision(json.loads(project["refs"]), branch, commit)
+    with project_repository(db, project_id) as repo:
+        require_reachable(repo, head, revision)
+        yield repo, revision, project["title"]
+
+
+def download_name(name, fallback):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:150].strip(".") or fallback
+
+
+def read_raw(db, account, project_id, *, branch, commit, path):
+    with download_revision(db, account, project_id, branch, commit) as (repo, revision, _):
+        validate_path(path)
+        if not path:
+            raise ValueError("Choose a file to download.")
+        object_name = f"{revision}:{path}"
+        try:
+            if repo.output("cat-file", "-t", object_name).strip() != b"blob":
+                raise LookupError("File unavailable.")
+        except subprocess.CalledProcessError:
+            raise LookupError("File unavailable.") from None
+        raw, truncated = bounded_git(repo, ["cat-file", "blob", object_name], RAW_BYTES)
+        if truncated:
+            raise DownloadLimit("File exceeds the 32 MiB download limit.")
+    media_type = "application/octet-stream"
+    if b"\x00" not in raw:
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        else:
+            media_type = "text/plain; charset=utf-8"
+    return raw, media_type, download_name(path.rsplit("/", 1)[-1], "file")
+
+
+@contextmanager
+def source_archive(db, account, project_id, *, branch, commit):
+    with SpooledTemporaryFile(max_size=1024 * 1024) as output:
+        with download_revision(db, account, project_id, branch, commit) as (repo, revision, title):
+            total = 0
+            try:
+                with git_chunks(repo, ["archive", "--format=tar", revision], timeout=ARCHIVE_SECONDS) as chunks:
+                    with gzip.GzipFile(fileobj=output, mode="wb", compresslevel=1, mtime=0) as compressed:
+                        for chunk in chunks:
+                            total += len(chunk)
+                            if total > ARCHIVE_BYTES:
+                                raise DownloadLimit("Source archive exceeds the 48 MiB uncompressed limit.")
+                            compressed.write(chunk)
+            except subprocess.TimeoutExpired:
+                raise DownloadLimit("Source archive generation exceeded the 15-second limit.") from None
+        size = output.tell()
+        output.seek(0)
+        yield output, size, f"{download_name(title, 'project')}-{revision[:12]}.tar.gz"

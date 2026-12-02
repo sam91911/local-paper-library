@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv6Address
 from pathlib import Path
@@ -170,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
                 }))
 
     def send_data(self, status, data, content_type="application/json; charset=utf-8", *, filename=None, pdf_download=None,
-                  cookie=None, public_cors=False, remote_catalog=False, time_zone=None):
+                  cookie=None, public_cors=False, remote_catalog=False, time_zone=None, stream_size=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         if filename:
@@ -179,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(pdf_download, safe='')}")
         if cookie is not None:
             self.send_header("Set-Cookie", cookie)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(len(data) if stream_size is None else stream_size))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if time_zone is not None:
@@ -194,7 +195,42 @@ class Handler(BaseHTTPRequestHandler):
                       f"connect-src {connections}; img-src 'self'; frame-src 'self'; frame-ancestors 'none'")
         self.send_header("Content-Security-Policy", policy)
         self.end_headers()
-        self.wfile.write(data)
+        if stream_size is None:
+            self.wfile.write(data)
+        else:
+            shutil.copyfileobj(data, self.wfile, length=64 * 1024)
+
+    def read_project_download(self, url, *, archive):
+        try:
+            params = parse_qs(url.query, keep_blank_values=True)
+            project_id = skills.query_id(params.get("id", [""])[0])
+            revision = {"branch": params.get("branch", [""])[0],
+                        "commit": params.get("commit", [None])[0]}
+            with ExitStack() as downloads:
+                with library.connect(self.server.database) as db:
+                    storage.begin(db)
+                    account = self.require_account(db)
+                    if archive:
+                        stream, size, name = downloads.enter_context(
+                            project_browser.source_archive(db, account, project_id, **revision))
+                        response = (stream, "application/gzip")
+                    else:
+                        raw, media_type, name = project_browser.read_raw(
+                            db, account, project_id, path=params.get("path", [""])[0], **revision)
+                        response, size = (raw, media_type), None
+                self.send_data(200, *response, filename=name, stream_size=size)
+        except accounts.SignInRequired:
+            self.send_json(401, {"error": "Sign in to browse a project."})
+        except (sharing.AccessDenied, LookupError):
+            self.send_json(404, {"error": "Project, commit, or path unavailable."})
+        except project_browser.DownloadLimit as error:
+            self.send_json(413, {"error": str(error)})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except storage.ERRORS + (OSError, RuntimeError, subprocess.SubprocessError):
+            self.send_json(503, {"error": "Could not read the Git repository."})
 
     def send_json(self, status, data, *, cookie=None):
         requested = self.headers.get("Time-Zone", "")
@@ -343,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
             self.read_unseen(url)
         elif route == "/api/agent-goals":
             self.read_agent_goals(url)
+        elif route in ("/api/project-raw", "/api/project-archive"):
+            self.read_project_download(url, archive=route == "/api/project-archive")
         elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff", "/api/project-image", "/api/project-search"):
             try:
                 params = parse_qs(url.query, keep_blank_values=True)

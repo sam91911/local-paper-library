@@ -1,8 +1,10 @@
 import base64
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -214,6 +216,62 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&branch=baseline&commit={head}", expected=404)
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
+
+    def test_pinned_raw_and_source_archive_downloads(self):
+        project_id = self.project["id"]
+        files = {"docs/notes.txt": b"Original", "docs/image.bin": b"\x00\xff",
+                 "docs/page.html": b"<script>alert(1)</script>",
+                 "docs/image.svg": b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+                 'docs/unsafe"name.txt': b"Safe attachment"}
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, [("Agent", "2026-01-01 00:00:00", "Initial work", files)])
+            initial = repo.head(ref)
+            repo.import_history(ref, [("Agent", "2026-01-02 00:00:00", "Change notes",
+                                       {"docs/notes.txt": b"Updated"})], initial)
+            head = repo.head(ref)
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": head, "baseline": initial}), git_push.pack_refs(repo, head), project_id))
+        raw = f"/api/project-raw?id={project_id}&branch=main&commit={initial}"
+        archive = f"/api/project-archive?id={project_id}&branch=main&commit={initial}"
+        self.api(raw + "&path=docs/notes.txt", user="reader", expected=404)
+        self.api(archive, user="reader", expected=404)
+        self.assertEqual(request(self.database, archive)[0], 401)
+        self.share("reader", "read")
+        for path, content in files.items():
+            with self.subTest(path=path):
+                status, body, headers = request(self.database, raw + "&path=" + path.replace('"', "%22"),
+                                                key=self.keys["reader"], include_response_headers=True)
+                self.assertEqual((status, body), (200, content))
+                media = b"application/octet-stream" if path.endswith(".bin") else b"text/plain; charset=utf-8"
+                name = path.rsplit("/", 1)[-1].replace('"', "_").encode()
+                self.assertIn(b"Content-Type: " + media + b"\r\n", headers)
+                self.assertIn(b'Content-Disposition: attachment; filename="' + name + b'"', headers)
+                self.assertIn(b"X-Content-Type-Options: nosniff", headers)
+        self.api(raw + "&path=docs/%2e%2e/notes.txt", expected=400)
+        self.api(raw + "&path=docs", expected=404)
+        self.api(f"/api/project-archive?id={project_id}", expected=400)
+        self.api(archive.replace("branch=main", "branch=baseline").replace(initial, head), expected=404)
+
+        status, body, headers = request(self.database, archive, key=self.keys["reader"],
+                                        include_response_headers=True)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Content-Type: application/gzip", headers)
+        self.assertIn(f'filename="Research-{initial[:12]}.tar.gz"'.encode(), headers)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as downloaded:
+            self.assertEqual({member.name: downloaded.extractfile(member).read()
+                              for member in downloaded if member.isfile()}, files)
+        with patch.object(project_browser, "ARCHIVE_BYTES", 512):
+            self.assertIn("uncompressed limit", self.api(archive, expected=413)["error"])
+        with patch.object(project_browser, "ARCHIVE_SECONDS", 0):
+            self.assertIn("generation exceeded", self.api(archive, expected=413)["error"])
+        with patch.object(project_browser, "RAW_BYTES", 1):
+            self.assertIn("download limit", self.api(raw + "&path=docs/notes.txt", expected=413)["error"])
+        paths = self.api("/api/openapi.json")["paths"]
+        for endpoint in ("/api/project-raw", "/api/project-archive"):
+            params = paths[endpoint]["get"]["parameters"]
+            self.assertTrue(any(param["name"] == "commit" and param["required"] for param in params))
 
     def test_path_history_and_pinned_blame(self):
         project_id = self.project["id"]

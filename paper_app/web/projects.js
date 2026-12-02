@@ -495,6 +495,14 @@ function renderBrowser(result, commit) {
     repositoryLink(revision, "Blame", {...pinned, view: "blame"}, filesControl);
   }
   if (browserView === "files") {
+    const download = new URLSearchParams({id: current.id, branch: result.branch, commit: result.commit});
+    revision.append(" · ");
+    if (result.kind === "file") {
+      download.set("path", result.path);
+      add(revision, "a", "Raw").href = `/api/project-raw?${download}`;
+    } else {
+      add(revision, "a", "Download source").href = `/api/project-archive?${download}`;
+    }
     revision.append(" · ");
     const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
     repositoryLink(revision, "Permalink", permalink, byId("project-code-view"));

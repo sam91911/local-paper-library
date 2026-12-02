@@ -11,7 +11,7 @@ from paper_app import accounts, library, server
 from paper_client import review
 
 
-def request(database, path, *, key=None, cookie=None, data=None, binary=None, headers=None, **server_options):
+def request(database, path, *, key=None, cookie=None, data=None, binary=None, headers=None, include_response_headers=False, **server_options):
     handler = server.Handler.__new__(server.Handler)
     handler.server = SimpleNamespace(database=database, server_port=8765, google_config=None, **server_options)
     handler.path = path
@@ -40,6 +40,8 @@ def request(database, path, *, key=None, cookie=None, data=None, binary=None, he
     status = int(raw_headers.split()[1])
     if b"Content-Type: application/json;" in raw_headers:
         payload = json.loads(payload)
+    if include_response_headers:
+        return status, payload, raw_headers
     return status, payload
 
 

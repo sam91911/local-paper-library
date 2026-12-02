@@ -338,6 +338,16 @@ PATHS = {
         None, params=(param("id", ID, required=True), param("branch", STRING),
                       param("commit", STRING, required=True), param("path", STRING, required=True)),
         security=RESEARCH_AUTH, description="PNG, JPEG, GIF or WebP within the 128 KiB preview limit.")},
+    "/api/project-raw": {"get": operation("Download a file at a pinned repository commit",
+        BINARY, response_type="application/octet-stream",
+        params=(param("id", ID, required=True), param("branch", STRING), param("commit", STRING, required=True),
+                param("path", STRING, required=True)), security=RESEARCH_AUTH,
+        description="Authenticated attachment, limited to 32 MiB. UTF-8 text is served as text/plain.")},
+    "/api/project-archive": {"get": operation("Download a source archive at a pinned repository commit",
+        BINARY, response_type="application/gzip",
+        params=(param("id", ID, required=True), param("branch", STRING), param("commit", STRING, required=True)),
+        security=RESEARCH_AUTH,
+        description="Authenticated tar.gz attachment. Generation is limited to 48 MiB of tar data and 15 seconds.")},
     "/api/project-browser": {"get": operation("Browse a project branch, file, or historical tree",
         obj({"branch": STRING, "head": nullable(STRING), "commit": nullable(STRING), "path": STRING, "kind": enum("directory", "file", "empty"),
              "entries": array(obj({"name": STRING, "kind": enum("directory", "file", "other")})),
@@ -925,6 +935,9 @@ PATHS = {
     "/api/skills/{skill_id}": {"get": operation("Fetch a visible skill's Markdown", SKILL_DETAIL,
         params=(param("skill_id", {"oneOf": [ID, STRING]}, location="path", required=True),))},
 }
+
+
+PATHS["/api/project-raw"]["get"]["responses"]["200"]["content"]["text/plain"] = {"schema": STRING}
 
 
 def document(port, public_url=None):
