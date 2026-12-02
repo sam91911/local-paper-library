@@ -636,7 +636,10 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   assert.equal(permalinkCodeControl.focused, true);
   await new Promise(setImmediate);
   await control("project-history-view").listeners.click();
-  const commitLink = control("project-history").children[0].children[0];
+  const historyActions = control("project-history").children[0].children;
+  const changes = historyActions.find(child => child.textContent === "Changes");
+  assert.equal(new URL(changes.href, location.origin).searchParams.get("view"), "diff");
+  const commitLink = historyActions.find(child => child.textContent === "Browse files");
   const codeControl = control("project-code-view");
   codeControl.focused = false;
   commitLink.listeners.click({
@@ -764,4 +767,21 @@ test("repository line links focus and scroll the exact source line", () => {
   assert.equal(marker.text, "<script>");
   assert.equal(focused, marker);
   assert.equal(scrolled, marker);
+});
+
+test("issue references link only visible IDs and treat the commit message as text", () => {
+  const start = source.indexOf("function appendIssueReferences");
+  const end = source.indexOf("function renderBrowser", start);
+  const row = {children: [], append(value) { this.children.push(value); }};
+  function add(parent, tag, text) {
+    const element = {tag, text};
+    parent.append(element);
+    return element;
+  }
+  const context = {add, URLSearchParams};
+  vm.runInNewContext(source.slice(start, end), context);
+  context.appendIssueReferences(row, "<script> #12, issue 12, #30", ["12"], 2);
+  assert.deepEqual(row.children, ["<script> ",
+    {tag: "a", text: "#12", href: "/project-issues?project_id=2&id=12"}, ", ",
+    {tag: "a", text: "issue 12", href: "/project-issues?project_id=2&id=12"}, ", #30"]);
 });

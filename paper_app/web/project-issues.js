@@ -55,7 +55,7 @@ async function setupIssues() {
   filter.addEventListener("change", () => {
     location.href = issueUrl("/project-issues", {status: filter.value});
   });
-  const {project_title, can_write, assignees, issue, issues, comments, next_before} = await api(
+  const {project_title, can_write, assignees, issue, issues, comments, next_before, commits, commits_truncated} = await api(
     issueUrl("project-issues", {id, status: status === "all" ? undefined : status, before: issueParams.get("before")}));
   issueElement("issue-page-title").textContent = `${project_title} issues`;
   issueElement("issue-project-link").href = `/projects?id=${encodeURIComponent(issueProject)}`;
@@ -70,6 +70,13 @@ async function setupIssues() {
     issueElement("issue-meta").textContent = `${issueLabel(issue)} · ${formatTimestamp(issue.created)}`;
     issueElement("issue-body").textContent = issue.body;
     issueElement("issue-list-title").textContent = "Comments";
+    const references = issueElement("issue-commits");
+    for (const commit of commits || []) {
+      const params = new URLSearchParams({id: issueProject, branch: commit.branch, commit: commit.id, view: "diff"});
+      issuePart(issuePart(references, "li", ""), "a", `${commit.id.slice(0, 12)} · ${commit.subject}`).href = `/projects?${params}`;
+    }
+    if (!commits?.length) issuePart(references, "li", "No references found in recent default-branch commits.");
+    issueElement("issue-commit-limit").hidden = !commits_truncated;
     const remove = issueElement("issue-delete");
     remove.hidden = !issue.can_delete;
     remove.addEventListener("click", async () => {

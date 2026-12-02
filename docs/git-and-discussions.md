@@ -98,3 +98,7 @@ with a literal query. Supply `commit` for a pinned revision, `ignore_case=true`
 for case-insensitive search, or `path` to restrict the search to a repository
 directory or file. The scan has an eight-second Git deadline and returns up to
 100 matches from at most 64 KiB of Git output, with an explicit truncation flag.
+
+Commit subjects link `#N` and `issue N` to visible issues in the same project.
+Issue details search up to 200 recent default-branch commit messages and
+512 KiB of history output for backlinks. The scan is read-only.

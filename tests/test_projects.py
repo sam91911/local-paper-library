@@ -214,6 +214,34 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
 
+    def test_commit_issue_references_stay_within_the_project(self):
+        project_id = self.project["id"]
+        other_project = self.api("/api/projects", {"action": "create", "title": "Other project"})["project"]["id"]
+        path = "/api/project-issues"
+        issue = self.api(path, {"project_id": project_id, "title": "Same project", "body": "Tracked here."})["id"]
+        other = self.api(path, {"project_id": other_project, "title": "Other project", "body": "Tracked elsewhere."})["id"]
+        subject = f"<script> Fixes #{issue} and issue {other}; unknown #999"
+        records = [("Agent", "2026-01-01 00:00:00", subject, {"a": b"a"}),
+                   ("Agent", "2026-01-01 00:00:01", f"Details\n\nRelated to ISSUE {issue}", {"a": b"b"})]
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, records)
+            tip = repo.head(ref)
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": tip}), git_push.pack_refs(repo, tip), project_id))
+
+        self.share("reader", "read")
+        history = self.api(f"/api/project-browser?id={project_id}", user="reader")["history"]
+        self.assertEqual(history[0]["issue_refs"], [])
+        self.assertEqual(history[1]["subject"], subject)
+        self.assertEqual(history[1]["issue_refs"], [str(issue)])
+        detail = self.api(f"{path}?project_id={project_id}&id={issue}", user="reader")
+        self.assertEqual([row["id"] for row in detail["commits"]], [row["id"] for row in history])
+        self.assertEqual(detail["issue"]["status"], "open")
+        self.assertFalse(detail["commits_truncated"])
+        self.api(f"{path}?project_id={project_id}&id={other}", user="reader", expected=404)
+
     def test_search_matches_literal_text_and_enforces_limits_and_access(self):
         from urllib.parse import urlencode
 

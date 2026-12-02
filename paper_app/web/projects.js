@@ -443,6 +443,19 @@ function renderReadme(preview, result, focusTarget) {
   }
 }
 
+function appendIssueReferences(parent, text, issueRefs, projectId) {
+  const ids = new Set(issueRefs);
+  let offset = 0;
+  const pattern = /(?<![\p{L}\p{N}_#])(?:#|issue[ \t]+)([1-9][0-9]{0,18})(?![\p{L}\p{N}_])/giu;
+  for (const match of text.matchAll(pattern)) {
+    if (!ids.has(match[1])) continue;
+    parent.append(text.slice(offset, match.index));
+    add(parent, "a", match[0]).href = `/project-issues?${new URLSearchParams({project_id: projectId, id: match[1]})}`;
+    offset = match.index + match[0].length;
+  }
+  parent.append(text.slice(offset));
+}
+
 function renderBrowser(result, commit) {
   if (result.kind === "empty") {
     browserStatus.textContent = "This repository is empty. Push your first commit to populate the project.";
@@ -464,7 +477,10 @@ function renderBrowser(result, commit) {
 
   const revision = byId("project-latest-commit");
   const headline = result.history.find(entry => entry.id === result.commit);
-  if (headline) add(revision, "span", `${headline.subject || "(no commit message)"} · ${headline.author} · `);
+  if (headline) {
+    appendIssueReferences(add(revision, "span"), headline.subject || "(no commit message)", headline.issue_refs, current.id);
+    revision.append(` · ${headline.author} · `);
+  }
   repositoryLink(revision, "View commits",
     {path: result.path, commit, view: "commits"}, byId("project-history-view"));
   if (browserView === "files") {
@@ -555,8 +571,9 @@ function renderHistory(result) {
   if (!result.history.length) add(history, "li", "No commits on this page.");
   for (const entry of result.history) {
     const row = add(history, "li");
-    repositoryLink(row, entry.subject || "(no commit message)",
-      {commit: entry.id, view: "diff"});
+    appendIssueReferences(add(row, "span"), entry.subject || "(no commit message)", entry.issue_refs, current.id);
+    row.append(" · ");
+    repositoryLink(row, "Changes", {commit: entry.id, view: "diff"});
     row.append(" · ");
     repositoryLink(row, "Browse files", {commit: entry.id, view: "files"}, byId("project-code-view"));
     const date = new Date(entry.date);

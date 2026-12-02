@@ -169,6 +169,44 @@ def read_diff(db, account, project_id, *, branch, commit=None, base=None):
             "files": files, "truncated": truncated}
 
 
+ISSUE_REFERENCE = re.compile(r"(?<![\w#])(?:#|issue[ \t]+)([1-9][0-9]{0,18})(?!\w)", re.IGNORECASE)
+ISSUE_HISTORY_LIMIT = 200
+
+
+def issue_references(message):
+    return {issue_id for match in ISSUE_REFERENCE.finditer(message) if (issue_id := int(match[1])) < 2**63}
+
+
+def visible_issue_references(db, project_id, messages):
+    ids = sorted(set().union(*(issue_references(message) for message in messages)))
+    visible = set()
+    for start in range(0, len(ids), 200):
+        batch = ids[start:start + 200]
+        placeholders = ",".join("?" for _ in batch)
+        visible.update(row[0] for row in db.execute(
+            f"SELECT id FROM project_issues WHERE project_id=? AND deleted_at IS NULL AND id IN ({placeholders})",
+            (project_id, *batch)))
+    return visible
+
+
+def referencing_commits(db, project, issue_id):
+    refs = json.loads(project["refs"])
+    branch = projects.default_branch(refs)
+    commits = []
+    if not branch:
+        return commits, False
+    with project_repository(db, project["id"]) as repo:
+        raw, clipped = bounded_git(repo, ["log", "-z", "--format=%H%x00%s%x00%B",
+                                          f"--max-count={ISSUE_HISTORY_LIMIT + 1}", refs[branch], "--"], 512 * 1024)
+        fields = raw.decode("utf-8", "replace").split("\0")
+        count = (len(fields) - 1) // 3
+        for index in range(min(count, ISSUE_HISTORY_LIMIT)):
+            oid, subject, message = fields[3 * index:3 * index + 3]
+            if issue_id in issue_references(message):
+                commits.append({"id": oid, "subject": subject, "branch": branch})
+    return commits, clipped or count > ISSUE_HISTORY_LIMIT
+
+
 def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None):
     project = projects.scope(db, account, project_id)
     refs = json.loads(project["refs"])
@@ -195,6 +233,9 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0, lin
         for index in range(0, len(fields), 4):
             oid, author, date, subject = fields[index:index + 4]
             commits.append({"id": oid, "author": author, "date": date, "subject": subject})
+        visible = visible_issue_references(db, project_id, (entry["subject"] for entry in commits))
+        for entry in commits:
+            entry["issue_refs"] = [str(issue_id) for issue_id in sorted(visible & issue_references(entry["subject"]))]
         return {"branch": branch, "head": head, "commit": revision, "path": path, **contents,
                 "history": commits[:PAGE_SIZE], "previous_offset": max(0, offset - PAGE_SIZE) if offset else None,
                 "next_offset": offset + PAGE_SIZE if len(commits) > PAGE_SIZE else None}
