@@ -40,3 +40,56 @@ test("Markdown renders tables and ordered lists while preserving literal code", 
   assert.deepEqual(fence.children[0].children, ["1. Literal\n"]);
   assert.deepEqual(paragraph.children, ["<em>literal HTML</em>"]);
 });
+
+test("Document Markdown renders report emphasis and links and preserves its PDF viewer", () => {
+  const documentSource = readFileSync(new URL("../paper_app/web/documents.js", import.meta.url), "utf8");
+  const inline = documentSource.slice(documentSource.indexOf("const documentInlineMarkdown"),
+    documentSource.indexOf("async function ensureSelectedDocument"));
+  function node(tag, text) {
+    return {
+      tagName: tag.toUpperCase(),
+      children: text === undefined ? [] : [text],
+      get textContent() {
+        return this.children.map(child => typeof child === "string" ? child : child.textContent).join("");
+      },
+      replaceChildren() { this.children = []; },
+      append(value) { this.children.push(value); },
+    };
+  }
+  const preview = node("div");
+  const pdfs = [];
+  const context = vm.createContext({
+    URL,
+    documentPreview: preview,
+    pdfPattern: /^\/papers\/\d+\/source\.pdf(?:#page=\d+)?$/,
+    inlinePdfLink(link, area, target, label) { pdfs.push({link, area, target, label}); },
+    add(parent, tag, text) {
+      const child = node(tag, text);
+      parent.append(child);
+      return child;
+    },
+  });
+  vm.runInContext(source + "\n" + inline, context);
+
+  context.renderMarkdown([
+    "**Research direction.** Measure _energy_ with [**Document 106**](/documents?document=106).",
+    "",
+    "[Publisher](https://example.org/paper(v2)) · [PDF](/papers/9/source.pdf#page=3)",
+    "",
+    "\`[literal](/documents?document=1)\` · \\*literal asterisks\\* · layer_width_bits",
+    "",
+    "[Unsafe](javascript:alert(1)) [Protocol relative](//example.org) <img src=x>",
+  ].join("\n"));
+
+  const [report, links, literals, unsafe] = preview.children;
+  assert.equal(report.textContent, "Research direction. Measure energy with Document 106.");
+  assert.deepEqual(report.children.filter(child => child.tagName).map(child => child.tagName), ["STRONG", "EM", "A"]);
+  assert.equal(report.children.find(child => child.tagName === "A").href, "/documents?document=106");
+  assert.equal(links.children[0].href, "https://example.org/paper(v2)");
+  assert.deepEqual(pdfs.map(({area, target, label}) => ({area, target, label})),
+    [{area: "document", target: "/papers/9/source.pdf#page=3", label: "PDF"}]);
+  assert.equal(literals.children[0].tagName, "CODE");
+  assert.equal(literals.textContent, "[literal](/documents?document=1) · *literal asterisks* · layer_width_bits");
+  assert.equal(unsafe.children.every(child => typeof child === "string"), true);
+  assert.match(unsafe.textContent, /<img src=x>/);
+});
