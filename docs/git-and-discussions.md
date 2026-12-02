@@ -92,3 +92,9 @@ patches. Binary files have null line counts. Previews are limited to 40 files,
 24 KiB per file and 160 KiB overall. Check the response and individual file
 `truncated` flags before relying on a preview. Commit and compare views
 have shareable URLs in Projects.
+
+`GET /api/project-search?id=2&branch=main&q=example` searches tracked text
+with a literal query. Supply `commit` for a pinned revision, `ignore_case=true`
+for case-insensitive search, or `path` to restrict the search to a repository
+directory or file. The scan has an eight-second Git deadline and returns up to
+100 matches from at most 64 KiB of Git output, with an explicit truncation flag.

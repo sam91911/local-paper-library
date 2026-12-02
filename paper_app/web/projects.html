@@ -120,6 +120,14 @@
           </div>
           <p id="project-latest-commit" class="repository-byline"></p>
           <p id="project-permalink-status" role="status"></p>
+          <form id="project-search" class="file-actions">
+            <label>Search code <input name="query" type="search" maxlength="256" required></label>
+            <label>Path prefix <input name="path" type="text"></label>
+            <label><input name="ignoreCase" type="checkbox"> Ignore case</label>
+            <button type="submit">Search</button>
+          </form>
+          <p id="project-search-status" role="status"></p>
+          <ul id="project-search-results" aria-label="Code search results"></ul>
           <table id="project-file-table" aria-label="Repository files" hidden>
             <thead><tr><th scope="col">Name</th><th scope="col">Type</th></tr></thead>
             <tbody id="project-files"></tbody>

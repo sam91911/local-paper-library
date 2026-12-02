@@ -16,6 +16,7 @@ const permalinkStatus = byId("project-permalink-status");
 const previousCommits = byId("project-history-previous");
 const nextCommits = byId("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
+let searchRequest = 0;
 let account, projects = [], experiments = [], current, busy;
 let recoveringSettings = false;
 let pendingProjectHistory = false;
@@ -166,7 +167,7 @@ function setBrowserView(view) {
   byId("project-browser-branch-label").hidden = view === "branches";
 }
 
-function browserUrl({path = "", commit, branch, offset = 0, view = browserView} = {}) {
+function browserUrl({path = "", commit, branch, offset = 0, view = browserView, line} = {}) {
   const params = new URLSearchParams({id: current.id});
   if (view === "branches" || view === "compare") {
     if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
@@ -178,12 +179,12 @@ function browserUrl({path = "", commit, branch, offset = 0, view = browserView} 
   if (commit) params.set("commit", commit);
   if (offset && view !== "branches") params.set("offset", offset);
   if (view !== "files") params.set("view", view);
-  return `/projects?${params}`;
+  return `/projects?${params}${line ? "#L" + line : ""}`;
 }
 
 function navigateBrowser(options = {}) {
   const url = browserUrl(options);
-  if (location.pathname + location.search !== url) history.pushState(null, "", url);
+  if (location.pathname + location.search + (location.hash || "") !== url) history.pushState(null, "", url);
   if (options.branch !== undefined) branchPicker.value = options.branch;
   setBrowserView(options.view || browserView);
   return loadBrowser(options);
@@ -204,12 +205,17 @@ function repositoryLink(parent, text, options, focusTarget) {
 async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = false} = {}) {
   permalinkStatus.textContent = "";
   cloneStatus.textContent = "";
+  ++searchRequest;
+  byId("project-search-status").textContent = "";
+  byId("project-search-results").replaceChildren();
   if (!current) return;
   if (browserView === "branches") return loadBranches();
   if (["diff", "compare"].includes(browserView)) return loadDiff(commit);
   const request = ++browserRequest;
   const params = new URLSearchParams({id: current.id, branch: branchPicker.value, path, offset});
   if (commit) params.set("commit", commit);
+  const line = /^#L([1-9]\d{0,8})$/.exec(location.hash || "")?.[1];
+  if (path && line) params.set("line", line);
   browserResult = undefined;
   browserStatus.textContent = "Loading repository…";
   for (const id of ["project-path", "project-files", "project-history"]) byId(id).replaceChildren();
@@ -232,6 +238,53 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
     browserStatus.textContent = error.message;
   }
 }
+
+async function searchRepository(event) {
+  event.preventDefault();
+  if (!browserResult?.commit) return;
+  const request = ++searchRequest;
+  const form = event.currentTarget.elements;
+  const {branch, commit} = browserResult;
+  const params = new URLSearchParams({id: current.id, branch, commit, q: form.query.value,
+    path: form.path.value, ignore_case: form.ignoreCase.checked});
+  const status = byId("project-search-status");
+  const results = byId("project-search-results");
+  results.replaceChildren();
+  status.textContent = "Searching…";
+  try {
+    const data = await api(`project-search?${params}`);
+    if (request !== searchRequest) return;
+    for (const match of data.matches) {
+      const row = add(results, "li");
+      repositoryLink(row, `${match.path}:${match.line}`, {path: match.path, branch: data.branch,
+        commit: data.commit, line: match.line, view: "files"});
+      add(row, "pre", match.text);
+    }
+    status.textContent = data.truncated ? "Results were truncated." : data.matches.length ? "" : "No matches.";
+  } catch (error) {
+    if (request === searchRequest) status.textContent = error.message;
+  }
+}
+
+function renderLinePreview(preview, text, hash, firstLine = 1) {
+  const line = Number(/^#L([1-9]\d*)$/.exec(hash || "")?.[1]);
+  if (!line) return false;
+  const lines = text.split("\n");
+  const index = line - firstLine;
+  if (index < 0 || index >= lines.length) return false;
+  preview.replaceChildren();
+  const pre = add(preview, "pre");
+  if (index) pre.append(lines.slice(0, index).join("\n") + "\n");
+  const marker = add(pre, "mark", lines[index] || " ");
+  marker.id = `L${line}`;
+  marker.tabIndex = -1;
+  if (index + 1 < lines.length) pre.append("\n" + lines.slice(index + 1).join("\n"));
+  marker.focus?.({preventScroll: true});
+  marker.scrollIntoView?.({block: "center"});
+  return true;
+}
+
+byId("project-search").addEventListener("submit", searchRepository);
 
 async function loadDiff(commit) {
   const request = ++browserRequest;
@@ -478,7 +531,12 @@ function renderBrowser(result, commit) {
   } else {
     const preview = byId("project-preview");
     preview.hidden = false;
-    if (result.preview === "text" && result.text && /\.(?:md|markdown|mdown|mkd)$/i.test(result.path)) {
+    if (result.excerpt) {
+      renderLinePreview(preview, result.excerpt.text, location.hash, result.excerpt.line);
+      add(preview, "p", `Line ${result.excerpt.line} · Full file exceeds the preview limit.`);
+    } else if (result.preview === "text" && renderLinePreview(preview, result.text, location.hash)) {
+      // A source-line permalink uses plain text so line numbers match the repository file.
+    } else if (result.preview === "text" && result.text && /\.(?:md|markdown|mdown|mkd)$/i.test(result.path)) {
       renderMarkdownBlocks(preview, result.text, (parent, text) => parent.append(text));
     } else if (result.preview === "text") {
       preview.replaceChildren();
@@ -489,6 +547,10 @@ function renderBrowser(result, commit) {
     }
   }
 
+  renderHistory(result);
+}
+
+function renderHistory(result) {
   const history = byId("project-history");
   if (!result.history.length) add(history, "li", "No commits on this page.");
   for (const entry of result.history) {

@@ -745,3 +745,23 @@ test("README targets resolve against the displayed directory and pinned commit",
     "/api/project-image?id=2&branch=topic&commit=abcd&path=docs%2Fguide%2Fimages%2Foverview.png");
   assert.equal(context.repositoryMarkdownTarget(view, "https://example.org/image.png", true), null);
 });
+
+test("repository line links focus and scroll the exact source line", () => {
+  const render = source.slice(source.indexOf("function renderLinePreview"), source.indexOf('byId("project-search")'));
+  const preview = {children: [], replaceChildren() { this.children = []; }};
+  let focused, scrolled;
+  function add(parent, tag, text) {
+    const child = {tag, text, children: [], append(value) { this.children.push(value); },
+      focus() { focused = this; }, scrollIntoView() { scrolled = this; }};
+    parent.children.push(child);
+    return child;
+  }
+  const context = {add};
+  vm.runInNewContext(render, context);
+  assert.equal(context.renderLinePreview(preview, "one\n<script>\nthree", "#L2"), true);
+  const marker = preview.children[0].children[1];
+  assert.equal(marker.id, "L2");
+  assert.equal(marker.text, "<script>");
+  assert.equal(focused, marker);
+  assert.equal(scrolled, marker);
+});

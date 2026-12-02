@@ -214,6 +214,39 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
 
+    def test_search_matches_literal_text_and_enforces_limits_and_access(self):
+        from urllib.parse import urlencode
+
+        project_id = self.project["id"]
+        files = {"docs/a.txt": b"before\n-[*] with text\n", "src/b.txt": b"-[*]\nUPPER",
+                 "lots.txt": b"overflow\n" * 105, "binary.bin": b"\x00-[*]",
+                 "large.txt": b"padding line\n" * 15000 + b"uniquely visible"}
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, [("Agent", "2026-01-01 00:00:00", "Add files", files)])
+            tip = repo.head(ref)
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": tip}), git_push.pack_refs(repo, tip), project_id))
+        def query(text, **filters):
+            return "/api/project-search?" + urlencode({"id": project_id, "q": text, **filters})
+
+        self.api(query("-[*]"), user="reader", expected=404)
+        self.share("reader", "read")
+        data = self.api(query("-[*]", commit=tip), user="reader")
+        self.assertEqual([(row["path"], row["line"]) for row in data["matches"]],
+                         [("docs/a.txt", 2), ("src/b.txt", 1)])
+        self.assertFalse(data["truncated"])
+        self.assertEqual(self.api(query("-[*]", path="docs"))["matches"], data["matches"][:1])
+        self.assertEqual(self.api(query("upper", ignore_case="true"))["matches"][0]["line"], 2)
+        self.assertEqual(self.api(query("not found"))["matches"], [])
+        truncated = self.api(query("overflow"))
+        self.assertTrue(truncated["truncated"])
+        self.assertEqual(len(truncated["matches"]), 100)
+        large = self.api(query("uniquely visible"))["matches"][0]
+        preview = self.api(f"/api/project-browser?id={project_id}&path=large.txt&line={large['line']}")
+        self.assertEqual(preview["excerpt"], {"line": 15001, "text": "uniquely visible"})
+
     def test_directory_readme_is_preferred_pinned_and_bounded(self):
         project_id = self.project["id"]
         files = {"rEaDmE.md": b"# Earlier", "README.txt": b"Lower priority",

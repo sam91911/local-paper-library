@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
             self.read_unseen(url)
         elif route == "/api/agent-goals":
             self.read_agent_goals(url)
-        elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff", "/api/project-image"):
+        elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff", "/api/project-image", "/api/project-search"):
             try:
                 params = parse_qs(url.query, keep_blank_values=True)
                 project_id = skills.query_id(params.get("id", [""])[0])
@@ -361,15 +361,28 @@ class Handler(BaseHTTPRequestHandler):
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             commit=params.get("commit", [None])[0], base=params.get("base", [None])[0],
                         )
+                    elif route == "/api/project-search":
+                        case = params.get("ignore_case", ["false"])[0]
+                        if case not in ("true", "false"):
+                            raise ValueError("Choose true or false for ignore_case.")
+                        result = project_browser.search(
+                            db, account, project_id, branch=params.get("branch", [""])[0],
+                            commit=params.get("commit", [None])[0], query=params.get("q", [""])[0],
+                            path=params.get("path", [""])[0], ignore_case=case == "true",
+                        )
                     elif route == "/api/project-image":
                         media_type, image = project_browser.read_image(
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             commit=params.get("commit", [None])[0], path=params.get("path", [""])[0],
                         )
                     else:
+                        line = params.get("line", [None])[0]
+                        if line is not None and not re.fullmatch(r"[1-9][0-9]{0,8}", line):
+                            raise ValueError("Choose a valid source line.")
                         result = project_browser.read(
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
+                            line=int(line) if line else None,
                         )
                 if route == "/api/project-image":
                     self.send_data(200, image, media_type)

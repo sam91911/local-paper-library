@@ -53,28 +53,60 @@ def validate_path(path):
         raise ValueError("Choose a repository path.")
 
 
-def bounded_git(repo, args, limit, *, allowed=(0,), timeout=8):
-    """Read at most limit + 1 bytes, with a deadline even if Git stops writing."""
+@contextmanager
+def git_chunks(repo, args, *, allowed=(0,), timeout=8):
     deadline = time.monotonic() + timeout
     with subprocess.Popen([*repo.command, *args], env=repo.env, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as process, selectors.DefaultSelector() as selector:
-        data = bytearray()
-        try:
+        def read_chunks():
             selector.register(process.stdout, selectors.EVENT_READ)
-            while len(data) <= limit:
-                if not selector.select(max(0, deadline - time.monotonic())):
-                    raise subprocess.TimeoutExpired(args, timeout)
-                chunk = os.read(process.stdout.fileno(), min(65536, limit + 1 - len(data)))
-                if not chunk:
+            while selector.select(max(0, deadline - time.monotonic())):
+                chunk = os.read(process.stdout.fileno(), 16384)
+                if chunk:
+                    yield chunk
+                else:
                     code = process.wait(timeout=max(0, deadline - time.monotonic()))
                     if code not in allowed:
                         raise subprocess.CalledProcessError(code, args)
-                    return bytes(data), False
-                data.extend(chunk)
-            return bytes(data[:limit]), True
+                    return
+            raise subprocess.TimeoutExpired(args, timeout)
+
+        try:
+            yield read_chunks()
         finally:
             if process.poll() is None:
                 process.kill()
+
+
+def bounded_git(repo, args, limit, *, allowed=(0,), timeout=8):
+    """Read bounded output, with a deadline even if Git stops writing."""
+    data = bytearray()
+    with git_chunks(repo, args, allowed=allowed, timeout=timeout) as chunks:
+        for chunk in chunks:
+            remaining = limit - len(data)
+            if len(chunk) > remaining:
+                return bytes(data + chunk[:remaining]), True
+            data.extend(chunk)
+    return bytes(data), False
+
+
+def read_text_line(repo, object_name, line):
+    result = bytearray()
+    with git_chunks(repo, ["cat-file", "blob", object_name]) as chunks:
+        for chunk in chunks:
+            if line > 1:
+                separators = chunk.count(b"\n")
+                if separators < line - 1:
+                    line -= separators
+                    continue
+                chunk = chunk.split(b"\n", line - 1)[-1]
+                line = 1
+            if line == 1:
+                text, separator, _ = chunk.partition(b"\n")
+                result.extend(text[:PREVIEW_BYTES - len(result)])
+                if separator or len(result) == PREVIEW_BYTES:
+                    break
+    return result.decode("utf-8", "replace") if line == 1 else None
 
 
 DIFF_FILES = 40
@@ -137,7 +169,7 @@ def read_diff(db, account, project_id, *, branch, commit=None, base=None):
             "files": files, "truncated": truncated}
 
 
-def read(db, account, project_id, *, branch, path="", commit=None, offset=0):
+def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None):
     project = projects.scope(db, account, project_id)
     refs = json.loads(project["refs"])
     if not refs and not path and commit is None:
@@ -147,7 +179,7 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0):
     validate_path(path)
     with project_repository(db, project_id) as repo:
         require_reachable(repo, head, revision)
-        contents = read_path(repo, revision, path)
+        contents = read_path(repo, revision, path, line=line)
         if contents["kind"] == "directory":
             priority = ("readme.md", "readme.markdown", "readme.txt", "readme")
             candidates = {entry["name"].lower(): entry["name"] for entry in reversed(contents["entries"])
@@ -207,7 +239,7 @@ def compare_branches(db, account, project_id, *, base):
     return {"base": base, "branches": branches}
 
 
-def read_path(repo, revision, path):
+def read_path(repo, revision, path, *, line=None):
     object_name = f"{revision}:{path}" if path else f"{revision}^{{tree}}"
     try:
         kind = repo.output("cat-file", "-t", object_name).strip()
@@ -233,6 +265,9 @@ def read_path(repo, revision, path):
     size = int(repo.output("cat-file", "-s", object_name))
     result = {"kind": "file", "size": size, "text": None}
     if size > PREVIEW_BYTES:
+        excerpt = read_text_line(repo, object_name, line) if line else None
+        if excerpt is not None:
+            result["excerpt"] = {"line": line, "text": excerpt}
         return {**result, "preview": "too_large"}
     raw = repo.output("cat-file", "blob", object_name)
     if b"\x00" not in raw:
@@ -241,6 +276,47 @@ def read_path(repo, revision, path):
         except UnicodeDecodeError:
             pass
     return {**result, "preview": "binary"}
+
+
+SEARCH_MATCHES = 100
+SEARCH_BYTES = 64 * 1024
+
+
+def search(db, account, project_id, *, branch, commit, query, path, ignore_case):
+    refs = json.loads(projects.scope(db, account, project_id)["refs"])
+    if not query.strip() or len(query.encode("utf-8")) > 256 or any(c in query for c in "\x00\r\n"):
+        raise ValueError("Enter a single-line search of at most 256 bytes.")
+    validate_path(path)
+    branch, head, revision = resolve_revision(refs, branch, commit)
+    args = ["--literal-pathspecs", "grep", "-I", "--fixed-strings", "--line-number", "-z"]
+    if ignore_case:
+        args.append("--ignore-case")
+    with project_repository(db, project_id) as repo:
+        require_reachable(repo, head, revision)
+        raw, clipped = bounded_git(repo, [*args, "-e", query, revision, "--", *([path] if path else [])],
+                                   SEARCH_BYTES, allowed=(0, 1))
+    matches = []
+    offset = 0
+    prefix = revision.encode() + b":"
+    while offset < len(raw) and len(matches) < SEARCH_MATCHES:
+        # Git separates filename and line number with NUL. A filename can contain LF.
+        path_end = raw.find(b"\0", offset)
+        number_end = raw.find(b"\0", path_end + 1)
+        end = raw.find(b"\n", number_end + 1)
+        if min(path_end, number_end, end) < 0:
+            break
+        filename = raw[offset:path_end]
+        if filename.startswith(prefix):
+            try:
+                name = filename[len(prefix):].decode("utf-8")
+            except UnicodeDecodeError:
+                # The repository browser only accepts UTF-8 names.
+                pass
+            else:
+                matches.append({"path": name, "line": int(raw[path_end + 1:number_end]),
+                                "text": raw[number_end + 1:end].decode("utf-8", "replace")})
+        offset = end + 1
+    return {"branch": branch, "commit": revision, "matches": matches, "truncated": clipped or offset < len(raw)}
 
 
 def read_image(db, account, project_id, *, branch, commit, path):
