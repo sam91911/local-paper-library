@@ -435,9 +435,19 @@ previousCommits.addEventListener("click", () => pageHistory(browserResult?.previ
 nextCommits.addEventListener("click", () => pageHistory(browserResult?.next_offset ?? null));
 
 async function selectProject(id, {fromHistory = false} = {}) {
-  const {project} = id ? await api(`projects?id=${id}`) : {};
+  const historyLookupSuperseded = () => fromHistory && pendingProjectHistory &&
+    new URLSearchParams(location.search).get("id") !== id;
+  let project;
+  if (id) {
+    try {
+      ({project} = await api(`projects?id=${id}`));
+    } catch (error) {
+      if (historyLookupSuperseded()) return;
+      throw error;
+    }
+  }
+  if (historyLookupSuperseded()) return;
   const locationId = new URLSearchParams(location.search).get("id") || "";
-  if (fromHistory && pendingProjectHistory && locationId !== (id || "")) return;
   showProject(project);
   if (!pendingProjectHistory && locationId !== String(project?.id || "")) {
     history.replaceState(null, "", (project ? `/projects?id=${project.id}` : "/projects") + location.hash);

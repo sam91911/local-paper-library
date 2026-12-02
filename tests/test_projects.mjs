@@ -246,6 +246,23 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   assert.equal(String(picker.value), "2");
   assert.equal(edit.elements.description.value, "Draft kept after going Forward");
   assert.equal(settings.open, true);
+
+  let failOtherProject;
+  pendingOtherProject = new Promise((_, reject) => { failOtherProject = reject; });
+  location.search = "?id=3";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  failOtherProject(new Error("Other project lookup failed"));
+  await settle();
+  assert.doesNotMatch(status.textContent, /Other project lookup failed/);
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+
+  location.search = "?id=3";
+  window.listeners.popstate();
+  await settle();
+  assert.match(status.textContent, /Other project lookup failed/);
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
