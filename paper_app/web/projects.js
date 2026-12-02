@@ -18,6 +18,7 @@ const nextCommits = byId("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
 let account, projects = [], experiments = [], current, busy;
 let recoveringSettings = false;
+let pendingProjectHistory = false;
 
 function add(parent, tag, text) {
   const node = document.createElement(tag);
@@ -36,6 +37,10 @@ async function run(action) {
     status.textContent = error.message;
   } finally {
     busy = false;
+    if (pendingProjectHistory) {
+      pendingProjectHistory = false;
+      await restoreProjectHistory();
+    }
   }
 }
 
@@ -345,6 +350,7 @@ function renderBrowser(result, commit) {
     const copyPermalink = browserButton(revision, "Copy permalink", async () => {
       const initialFocus = document.activeElement;
       const attempt = ++latestAttempt;
+      permalinkStatus.textContent = "";
       try {
         await navigator.clipboard.writeText(url);
         if (request !== browserRequest || attempt !== latestAttempt) return;
@@ -450,9 +456,23 @@ previousCommits.addEventListener("click", () => pageHistory(browserResult?.previ
 nextCommits.addEventListener("click", () => pageHistory(browserResult?.next_offset ?? null));
 
 async function selectProject(id) {
-  const {project} = id ? await api(`projects?id=${id}`) : {};
+  const selectionSuperseded = () => pendingProjectHistory &&
+    (new URLSearchParams(location.search).get("id") || "") !== String(id || "");
+  let project;
+  if (id) {
+    try {
+      ({project} = await api(`projects?id=${id}`));
+    } catch (error) {
+      if (!selectionSuperseded()) throw error;
+    }
+  }
+  if (selectionSuperseded()) {
+    picker.value = current?.id || "";
+    return;
+  }
+  const locationId = new URLSearchParams(location.search).get("id") || "";
   showProject(project);
-  if ((new URLSearchParams(location.search).get("id") || "") !== String(project?.id || "")) {
+  if (!pendingProjectHistory && locationId !== String(project?.id || "")) {
     history.replaceState(null, "", (project ? `/projects?id=${project.id}` : "/projects") + location.hash);
   }
 }
@@ -584,14 +604,31 @@ submit("git-token-form", async form => {
   await loadTokens(result);
   status.textContent = "Git token created.";
 });
-window.addEventListener("popstate", () => {
+function restoreProjectHistory() {
+  if (busy) {
+    pendingProjectHistory = true;
+    return;
+  }
   const id = new URLSearchParams(location.search).get("id");
-  if (current && String(current.id) === id) restoreRepositoryLocation(current);
-  else run(() => selectProject(id));
+  if (current && String(current.id) === id) return restoreRepositoryLocation(current);
+  return run(() => selectProject(id));
+}
+
+window.addEventListener("popstate", restoreProjectHistory);
+picker.addEventListener("change", () => {
+  if (busy) {
+    picker.value = current?.id || "";
+    return;
+  }
+  return run(async () => {
+    try {
+      await selectProject(picker.value);
+    } catch (error) {
+      picker.value = current?.id || "";
+      throw error;
+    }
+  });
 });
-picker.addEventListener("change", () => run(async () => {
-  await selectProject(picker.value);
-}));
 byId("project-refresh").addEventListener("click", () => run(() => loadProjects()));
 byId("project-delete").addEventListener("click", () => run(async () => {
   const project = current;

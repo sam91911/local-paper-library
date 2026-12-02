@@ -14,6 +14,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   let listUnavailable = false;
   let pendingSave;
   let pendingRecovery;
+  let pendingOtherProject;
   let recoveryReads = 0;
   let recoveryError;
   const otherProject = {...project, id: 3, title: "Other project", description: "Other description"};
@@ -51,11 +52,18 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
         await pendingRecovery;
         if (recoveryError) throw recoveryError;
         return {project};
-      case "projects?id=3": return {project: otherProject};
+      case "projects?id=3":
+        await pendingOtherProject;
+        return {project: otherProject};
+      case "projects?id=4": throw new Error("Project unavailable");
       case "projects":
         if (!data) {
           if (listUnavailable) throw new Error("List unavailable");
           return {projects: [project]};
+        }
+        if (data.id === 3) {
+          await pendingSave;
+          return {project: {...otherProject, description: data.description}};
         }
         revisions.push(data.revision);
         if (data.revision !== project.revision) throw Object.assign(new Error("Conflict"), {status: 409});
@@ -78,6 +86,14 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   project = {...project, title: "Updated elsewhere", revision: 2};
   edit.elements.description.value = "My draft";
+  const picker = control("project-picker").elements.project;
+  picker.value = "4";
+  await picker.listeners.change();
+  assert.match(status.textContent, /Project unavailable/);
+  assert.equal(String(picker.value), "2", "a failed selection restores the displayed project in the picker");
+  assert.equal(location.search, "?id=2");
+  assert.equal(edit.elements.description.value, "My draft");
+
   location.search = "?id=2&view=commits";
   window.listeners.popstate();
   await settle();
@@ -138,6 +154,10 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   pendingSave = new Promise(resolve => { finishSave = resolve; });
   edit.elements.description.value = "Second save";
   submit();
+  picker.value = "3";
+  await picker.listeners.change();
+  assert.equal(String(picker.value), "2", "the picker stays on the displayed project during a save");
+  assert.equal(location.search, "?id=2");
   edit.elements.description.value = "Typed while saving";
   finishSave();
   await settle();
@@ -197,6 +217,64 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
     window.listeners.popstate();
     await settle();
   }
+
+  edit.elements.description.value = "Saved before restoring history";
+  let finishHistorySave;
+  pendingSave = new Promise(resolve => { finishHistorySave = resolve; });
+  submit();
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  assert.match(control("project-title").textContent, /Other project/);
+  finishHistorySave();
+  await settle();
+  assert.equal(String(picker.value), "2", "history navigation resumes once the save finishes");
+  assert.equal(control("project-branch-panel").hidden, false, "the last history destination wins");
+  assert.equal(location.search, "?id=2&view=branches");
+
+  settings.open = true;
+  edit.elements.description.value = "Draft kept after going Forward";
+  let finishOtherProject;
+  pendingOtherProject = new Promise(resolve => { finishOtherProject = resolve; });
+  location.search = "?id=3";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  finishOtherProject();
+  await settle();
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+  assert.equal(settings.open, true);
+
+  pendingOtherProject = new Promise(resolve => { finishOtherProject = resolve; });
+  picker.value = "3";
+  const selectingOtherProject = picker.listeners.change();
+  location.search = "?id=2&view=commits";
+  window.listeners.popstate();
+  finishOtherProject();
+  await selectingOtherProject;
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+  assert.equal(settings.open, true);
+  assert.equal(control("project-history-panel").hidden, false);
+
+  let failOtherProject;
+  pendingOtherProject = new Promise((_, reject) => { failOtherProject = reject; });
+  location.search = "?id=3";
+  window.listeners.popstate();
+  location.search = "?id=2&view=branches";
+  window.listeners.popstate();
+  failOtherProject(new Error("Other project lookup failed"));
+  await settle();
+  assert.doesNotMatch(status.textContent, /Other project lookup failed/);
+  assert.equal(String(picker.value), "2");
+  assert.equal(edit.elements.description.value, "Draft kept after going Forward");
+
+  location.search = "?id=3";
+  window.listeners.popstate();
+  await settle();
+  assert.match(status.textContent, /Other project lookup failed/);
 });
 
 test("project clone controls copy HTTP and SSH commands for the selected branch", async () => {
@@ -326,6 +404,8 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
   let rejectEarlierCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectEarlierCopy = reject; });
   const earlierCopy = copyPermalink.listeners.click();
+  assert.equal(control("project-permalink-status").textContent, "",
+    "a pending permalink copy clears the previous success message");
   clipboard.writeText = writeText;
   await copyPermalink.listeners.click();
   assert.equal(copied.pop(), location.origin + permalink.href);
