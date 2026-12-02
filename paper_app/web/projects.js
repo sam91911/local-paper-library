@@ -139,7 +139,7 @@ function restoreRepositoryLocation(project) {
     if (Object.hasOwn(project.branches, base)) branchBase.value = base;
   }
   const view = matchesProject && params.get("view");
-  setBrowserView(["commits", "branches"].includes(view) ? view : "files");
+  setBrowserView(["commits", "branches", "diff", "compare"].includes(view) ? view : "files");
   loadBrowser(matchesProject ? {
     path: params.get("path") || "", commit: params.get("commit") || undefined,
     offset: Number(params.get("offset")) || 0,
@@ -162,12 +162,13 @@ function setBrowserView(view) {
   byId("project-file-view").hidden = !files;
   byId("project-history-panel").hidden = view !== "commits";
   byId("project-branch-panel").hidden = view !== "branches";
+  byId("project-diff-panel").hidden = !["diff", "compare"].includes(view);
   byId("project-browser-branch-label").hidden = view === "branches";
 }
 
 function browserUrl({path = "", commit, branch, offset = 0, view = browserView} = {}) {
   const params = new URLSearchParams({id: current.id});
-  if (view === "branches") {
+  if (view === "branches" || view === "compare") {
     if (branchBase.value && branchBase.value !== current.default_branch) params.set("base", branchBase.value);
   }
   const includeSelectedBranch = commit || branchPicker.value !== current.default_branch;
@@ -205,6 +206,7 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
   cloneStatus.textContent = "";
   if (!current) return;
   if (browserView === "branches") return loadBranches();
+  if (["diff", "compare"].includes(browserView)) return loadDiff(commit);
   const request = ++browserRequest;
   const params = new URLSearchParams({id: current.id, branch: branchPicker.value, path, offset});
   if (commit) params.set("commit", commit);
@@ -228,6 +230,45 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
       return loadBrowser();
     }
     browserStatus.textContent = error.message;
+  }
+}
+
+async function loadDiff(commit) {
+  const request = ++browserRequest;
+  browserResult = undefined;
+  const panel = byId("project-diff-panel");
+  panel.replaceChildren();
+  browserStatus.textContent = "Loading changes…";
+  const params = new URLSearchParams({id: current.id, branch: branchPicker.value});
+  if (browserView === "compare") params.set("base", branchBase.value);
+  else if (commit) params.set("commit", commit);
+  try {
+    const diff = await api(`project-diff?${params}`);
+    if (request !== browserRequest) return;
+    browserStatus.textContent = diff.base ? `${diff.base}…${diff.branch}` : `Changes in ${diff.commit.slice(0, 12)}`;
+    renderDiff(panel, diff);
+  } catch (error) {
+    if (request === browserRequest) browserStatus.textContent = error.message;
+  }
+}
+
+function renderDiff(panel, diff) {
+  if (diff.truncated) add(panel, "p", "Some changes were omitted because the diff exceeds preview limits.");
+  if (!diff.files.length) add(panel, "p", "No changed files.");
+  for (const file of diff.files) {
+    const details = add(panel, "details");
+    const name = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+    const counts = file.binary ? "Binary" : `+${file.added} −${file.deleted}`;
+    add(details, "summary", `${file.status} · ${name} · ${counts}`);
+    if (file.truncated) add(details, "p", "Diff preview truncated.");
+    if (file.patch) {
+      const pre = add(details, "pre");
+      for (const line of file.patch.split("\n")) {
+        const style = /^\+(?!\+\+)/.test(line) ? "project-diff-add"
+          : /^-(?!--)/.test(line) ? "project-diff-remove" : undefined;
+        add(pre, "span", line + "\n", style);
+      }
+    } else if (file.binary) add(details, "p", "Binary file changed.");
   }
 }
 
@@ -307,6 +348,9 @@ function renderBranch(rows, branch, base, maxCount) {
   ]) {
     const anchor = repositoryLink(actions, label, {branch: name, view}, byId(controlId));
     anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
+  }
+  if (name !== base && ancestors.length) {
+    repositoryLink(actions, "Compare", {branch: name, view: "compare"});
   }
   const request = browserRequest;
   browserButton(actions, "Copy clone", () => copyProjectCloneCommand(current.id, name, undefined,
@@ -417,7 +461,9 @@ function renderBrowser(result, commit) {
   for (const entry of result.history) {
     const row = add(history, "li");
     repositoryLink(row, entry.subject || "(no commit message)",
-      {commit: entry.id, view: "files"}, byId("project-code-view"));
+      {commit: entry.id, view: "diff"});
+    row.append(" · ");
+    repositoryLink(row, "Browse files", {commit: entry.id, view: "files"}, byId("project-code-view"));
     const date = new Date(entry.date);
     const byline = add(row, "p", `${entry.id.slice(0, 12)} · ${entry.author} · ${formatTimestamp(date)}`, "record-byline");
     byline.title = entry.id;

@@ -515,11 +515,11 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     ctrlKey: true, preventDefault() { assert.fail("Modified clicks should use native navigation"); },
   });
   assert.equal(new URLSearchParams(location.search).get("view"), "branches");
-  await mainActions[2].listeners.click();
+  await mainActions.find(action => action.textContent === "Copy clone").listeners.click();
   assert.match(cloneStatus.textContent, /^Clone command copied/);
   let rejectRowCopy;
   clipboard.writeText = () => new Promise((_, reject) => { rejectRowCopy = reject; });
-  const pendingRowCopy = mainActions[2].listeners.click();
+  const pendingRowCopy = mainActions.find(action => action.textContent === "Copy clone").listeners.click();
   assert.equal(cloneStatus.textContent, "");
   experimentActions[1].listeners.click({preventDefault() {}});
   assert.equal(location.search, "?id=2&branch=experiment%2F7&view=commits");
@@ -712,4 +712,23 @@ test("project clone controls copy HTTP and SSH commands for the selected branch"
     source_branch: "main", target_branch: "experiment/7", username: "codex", comment: "Preserve pinned links."}]);
   assert.equal(control("project-merge-status").children[1].href, "/tasks");
   assert.equal(comment.value, "");
+});
+
+test("diff previews render keyboard-operable disclosures and literal patch text", () => {
+  function add(parent, tag, text, style) {
+    const child = {tag, text, style, children: []};
+    parent.children.push(child);
+    return child;
+  }
+  const panel = {children: []};
+  const render = source.slice(source.indexOf("function renderDiff"), source.indexOf("async function loadBranches"));
+  vm.runInNewContext(render + "\nrenderDiff(panel, diff);", {add, panel, diff: {
+    truncated: true, files: [{path: "changed.txt", status: "modified", added: 1, deleted: 1,
+      patch: "+<script>\n-old"}],
+  }});
+  const details = panel.children[1];
+  assert.equal(details.tag, "details");
+  assert.equal(details.children[0].tag, "summary");
+  assert.equal(details.children[1].children[0].text, "+<script>\n");
+  assert.equal(details.children[1].children[0].style, "project-diff-add");
 });

@@ -214,6 +214,35 @@ class ProjectTests(unittest.TestCase):
         self.api(f"{route}&path=docs/../README.md", expected=400)
         self.api(f"{route}&path=missing", expected=404)
 
+    def test_diff_reports_changes_and_uses_project_access(self):
+        project_id = self.project["id"]
+        initial_files = {"edit.txt": b"before\n", "delete.txt": b"deleted\n", "old.txt": b"identical\n"}
+        changed_files = {"edit.txt": b"after\n", "new.txt": b"identical\n", "binary": b"\x00\x01",
+                         "added.txt": b"added\n", "large.txt": b"long line\n" * 5000}
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            repo.import_history("refs/heads/base", [("Agent", "2026-01-01 00:00:00", "Base", initial_files)])
+            base = repo.head("refs/heads/base")
+            repo.import_history("refs/heads/main", [("Agent", "2026-01-01 00:00:01", "Change", changed_files)], base)
+            tip = repo.head("refs/heads/main")
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": tip, "base": base}), git_push.pack_refs(repo, tip), project_id))
+        route = f"/api/project-diff?id={project_id}"
+        self.api(f"{route}&commit={tip}", user="reader", expected=404)
+        self.share("reader", "read")
+        diff = self.api(f"{route}&commit={tip}", user="reader")
+        self.assertEqual(diff, {**self.api(f"{route}&base=base", user="reader"), "base": None})
+        files = {entry["path"]: entry for entry in diff["files"]}
+        self.assertEqual({name: item["status"] for name, item in files.items()},
+                         {"edit.txt": "modified", "delete.txt": "deleted", "new.txt": "renamed",
+                          "binary": "added", "added.txt": "added", "large.txt": "added"})
+        self.assertEqual(files["new.txt"]["old_path"], "old.txt")
+        self.assertTrue(files["binary"]["binary"])
+        self.assertTrue(files["large.txt"]["truncated"])
+        self.assertEqual((files["edit.txt"]["added"], files["edit.txt"]["deleted"]), (1, 1))
+        self.assertIn("+after", files["edit.txt"]["patch"])
+        self.assertTrue(all(entry["status"] == "added" for entry in self.api(f"{route}&commit={base}")["files"]))
+
     def test_branch_comparison_uses_commit_ancestry_and_project_access(self):
         project_id = self.project["id"]
         route = f"/api/project-branches?id={project_id}"

@@ -1043,3 +1043,7 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .detail-layout:not(:has(> #skill-detail:not([hidden]))) :is(#edit-skill, #archive-skill) {
   display: none;
 }
+
+.project-diff-add { background: #d7f7dc; color: #174623; }
+.project-diff-remove { background: #ffe2e0; color: #6c221e; }
+#project-diff-panel details { margin-block: .75rem; }
