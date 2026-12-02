@@ -555,7 +555,12 @@ window.addEventListener("popstate", () => {
   else run(() => selectProject(id));
 });
 picker.addEventListener("change", () => run(async () => {
-  await selectProject(picker.value);
+  try {
+    await selectProject(picker.value);
+  } catch (error) {
+    picker.value = current?.id || "";
+    throw error;
+  }
 }));
 byId("project-refresh").addEventListener("click", () => run(() => loadProjects()));
 byId("project-delete").addEventListener("click", () => run(async () => {

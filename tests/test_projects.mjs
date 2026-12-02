@@ -52,6 +52,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
         if (recoveryError) throw recoveryError;
         return {project};
       case "projects?id=3": return {project: otherProject};
+      case "projects?id=4": throw new Error("Project unavailable");
       case "projects":
         if (!data) {
           if (listUnavailable) throw new Error("List unavailable");
@@ -78,6 +79,14 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   await settle();
   project = {...project, title: "Updated elsewhere", revision: 2};
   edit.elements.description.value = "My draft";
+  const picker = control("project-picker").elements.project;
+  picker.value = "4";
+  await picker.listeners.change();
+  assert.match(status.textContent, /Project unavailable/);
+  assert.equal(String(picker.value), "2", "a failed selection restores the displayed project in the picker");
+  assert.equal(location.search, "?id=2");
+  assert.equal(edit.elements.description.value, "My draft");
+
   location.search = "?id=2&view=commits";
   window.listeners.popstate();
   await settle();
