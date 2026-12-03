@@ -108,15 +108,17 @@ AGENT_SCHEDULES = obj({"schedules": array(obj({
                        "success": nullable(BOOLEAN), "detail": STRING})),
 }))}, ("schedules",))
 AGENT_GOAL_ACTION = enum(*agent_goals.OWNER_ACTIONS, *agent_goals.AGENT_ACTIONS)
+AGENT_GOAL_PAUSE = {"pause_reason": STRING, "pause_next_step": STRING}
 AGENT_GOAL_HANDOFF = obj({
     "version": schema("integer", enum=[1]), "goal_id": ID, "revision": ID, "actions": array(AGENT_GOAL_ACTION),
     "latest_requester_direction": nullable(ref("AgentGoalEvent")),
-    "last_submission": nullable(ref("AgentGoalEvent")),
+    "last_submission": nullable(ref("AgentGoalEvent")), **AGENT_GOAL_PAUSE,
 }, ("version", "goal_id", "revision", "actions", "latest_requester_direction", "last_submission"))
 AGENT_GOAL_REFERENCES = schema("array", maxItems=20, items=obj(
     {"kind": enum(*agent_goals.SOURCE_KINDS), "id": ID,
      "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True},
-     "document_revision": {**ID, "readOnly": True, "description": "Saved document revision captured at submission."}}, ("kind", "id")))
+     **{f"{kind}_revision": {**ID, "readOnly": True, "description": "Revision captured at submission."}
+        for kind in agent_goals.EVIDENCE_REVISION_TABLES}}, ("kind", "id")))
 PAPER_ID = param("paper_id", ID, required=True)
 DOCUMENT_ID = param("document_id", ID, required=True)
 AFTER = param("after", COUNT, description="The previous response's next_after cursor.")
@@ -210,12 +212,12 @@ SCHEMAS = {
                       "required_skills": array(obj({"id": ID, "title": STRING, "revision": ID, "api_path": STRING},
                                                    ("id", "title", "revision", "api_path"))),
                       "status": AGENT_GOAL_STATUS, "revision": ID, "created": COUNT, "updated": COUNT,
-                      "source_unavailable": BOOLEAN, "actions": array(AGENT_GOAL_ACTION)},
+                      "source_unavailable": BOOLEAN, "actions": array(AGENT_GOAL_ACTION), **AGENT_GOAL_PAUSE},
                      ("id", "status", "revision", "agent", "agent_role", "agents", "requester",
                       "continuous", "require_approval", "source_unavailable", "actions")),
     "AgentGoalEvent": obj({"revision": ID, "action": enum("create", *AGENT_GOAL_ACTION["enum"]),
                            "actor": STRING, "status": AGENT_GOAL_STATUS, "note": STRING, "evidence": AGENT_GOAL_REFERENCES,
-                           "created": COUNT, "redacted": BOOLEAN, "research": AGENT_RESEARCH},
+                           "created": COUNT, "redacted": BOOLEAN, "research": AGENT_RESEARCH, "pause_reason": STRING},
                           ("revision", "action", "actor", "status", "note", "evidence")),
     "Account": obj({"id": ID, "role": enum("user", "member", "local", "cloud"), "username": STRING,
                     "display_name": STRING, "email": nullable(STRING), "has_avatar": BOOLEAN,
@@ -457,7 +459,7 @@ PATHS = {
                 ("goals", "next_before", "assignable_agents")),
             obj({"goal": ref("AgentGoal"), "events": array(ref("AgentGoalEvent")), "next_before": nullable(ID),
                  "last_submission": nullable(ref("AgentGoalEvent")), "last_approval": nullable(ref("AgentGoalEvent")),
-                 "handoff": AGENT_GOAL_HANDOFF},
+                 "handoff": AGENT_GOAL_HANDOFF, **AGENT_GOAL_PAUSE},
                 ("goal", "events", "next_before")),
         ]}, params=(param("id", ID, description="Goal ID for a detail view."), BEFORE,
                     param("events_limit", schema("integer", minimum=0, maximum=agent_goals.PAGE_SIZE),
@@ -471,7 +473,7 @@ PATHS = {
         "post": operation("Create an agent goal or update its progress",
             acknowledgement("goal", "events", "next_before", goal=ref("AgentGoal"), events=array(ref("AgentGoalEvent")),
                             next_before=nullable(ID), last_submission=nullable(ref("AgentGoalEvent")),
-                            last_approval=nullable(ref("AgentGoalEvent")), handoff=AGENT_GOAL_HANDOFF),
+                            last_approval=nullable(ref("AgentGoalEvent")), handoff=AGENT_GOAL_HANDOFF, **AGENT_GOAL_PAUSE),
             body={"oneOf": [
                 {**obj({"action": enum("create"), "request_id": AGENT_GOAL_REQUEST_ID, "agent": STRING,
                      "agents": schema("array", items=STRING, minItems=1, maxItems=50),

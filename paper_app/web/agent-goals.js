@@ -62,6 +62,14 @@ function goalStatus(goal) {
   return `${state} · ${goal.agent ? `Claimed by ${goal.agent} (${goal.agent_role})` : "Unclaimed"}`;
 }
 
+function showPause(parent, goal) {
+  if (goal.pause_reason) add(parent, "p", goal.pause_reason, "goal-brief-text");
+  if (goal.pause_next_step) {
+    add(parent, "strong", "Agent’s proposed next step");
+    add(parent, "p", goal.pause_next_step, "goal-brief-text");
+  }
+}
+
 function markSelectedGoal() {
   for (const link of list.querySelectorAll("[data-goal-id]")) {
     if (link.dataset.goalId === String(activeGoal?.id)) link.setAttribute("aria-current", "true");
@@ -142,6 +150,7 @@ async function loadList(before) {
     });
     const state = add(row, "p", goalStatus(goal), "goal-list-status");
     state.dataset.status = goal.status;
+    if (attentionOnly.checked) showPause(row, goal);
   }
   markSelectedGoal();
   goalCursor = next_before;
@@ -174,6 +183,7 @@ function showEvents(events, nextBefore, append = false) {
     const row = add(historyList, "li");
     add(row, "strong", labels[event.action]);
     add(row, "p", `${event.actor} · ${formatTimestamp(event.created * 1000)}`);
+    if (event.pause_reason) add(row, "p", event.pause_reason);
     showResearch(row, event);
   }
   eventCursor = nextBefore;
@@ -234,9 +244,7 @@ function showGoal({goal, events, next_before, last_submission, handoff}) {
     add(machine, "summary", "Handoff JSON");
     add(machine, "pre", JSON.stringify(handoff, null, 2), "goal-brief-text");
   }
-  if (goal.attention === "stalled") {
-    add(content, "p", "The agent reported the same blocker repeatedly or submitted rounds without new evidence. Add research direction before retrying.");
-  }
+  showPause(content, goal);
   actionForm.hidden = goal.actions.length === 0;
   const action = actionForm.elements.action;
   action.replaceChildren();

@@ -17,8 +17,12 @@
   For example, use `"note":"Verify baseline extraction against Table II"`
   and cite `{"kind":"thread","id":42}` for a single-paper report comment, or
   `{"kind":"document","id":42}` for a broader report. Include new source or
-  finding IDs when available so the next round can distinguish new evidence.
+  finding IDs when available. The server records the current revision for
+  versioned evidence; a revised report can count as new evidence. If you have
+  no references for a round, describe the work done in its note.
   After submitting, check the current actions before starting another round.
+  If paused, read `handoff.pause_reason`, `handoff.pause_next_step` when present,
+  and `handoff.latest_requester_direction`.
   If `require_approval` is true, stop work after submission and wait for the
   requester to approve the next round. For a continuous goal, each submission
   records a round and the requester decides when to finish.

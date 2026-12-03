@@ -27,7 +27,7 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS agent_goal_events (
         goal_id INTEGER NOT NULL REFERENCES agent_goals(id), revision INTEGER NOT NULL,
         actor_id INTEGER NOT NULL REFERENCES accounts(id), request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
-        action TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL, evidence TEXT NOT NULL, created INTEGER NOT NULL, research TEXT,
+        action TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL, evidence TEXT NOT NULL, created INTEGER NOT NULL, research TEXT, pause_reason TEXT,
         PRIMARY KEY (goal_id,revision), UNIQUE (actor_id,request_id)
     )""",
     "CREATE INDEX IF NOT EXISTS agent_goals_requester ON agent_goals(requester_id,id)",
@@ -81,8 +81,10 @@ def initialize(db):
                       WHERE require_approval AND status='paused' AND EXISTS (
                         SELECT 1 FROM agent_goal_events e WHERE e.goal_id=agent_goals.id
                         AND e.revision=agent_goals.revision AND e.action IN ('create','release'))""")
-    if "research" not in {row["name"] for row in db.execute("PRAGMA table_info(agent_goal_events)")}:
-        db.execute("ALTER TABLE agent_goal_events ADD COLUMN research TEXT")
+    event_columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_goal_events)")}
+    for name in ("research", "pause_reason"):
+        if name not in event_columns:
+            db.execute(f"ALTER TABLE agent_goal_events ADD COLUMN {name} TEXT")
     if legacy:
         db.execute("INSERT INTO agent_goal_readers(goal_id,agent_id,agent_role) SELECT id,agent_id,agent_role FROM agent_goals")
 
@@ -242,6 +244,8 @@ def summary(db, account, row):
             raise LookupError("Agent goal unavailable.") from None
         return {**result, "source_unavailable": True,
                 "actions": [action for action in actions if action in ("pause", "cancel", "release", "finish")]}
+    if row["status"] == "paused":
+        result.update(pause_context(db, participants_for(row, account), row))
     return {**result, "objective": row["objective"], "acceptance_criteria": row["acceptance_criteria"],
             "sources": [item for item in source_items if item["kind"] != "skill"],
             "required_skills": [{key: value for key, value in item.items() if key != "kind"}
@@ -249,12 +253,14 @@ def summary(db, account, row):
             "source_unavailable": False, "actions": actions}
 
 
-EVENT_SELECT = ("SELECT e.revision,e.action,e.status,e.note,e.evidence,e.research,e.created,a.username AS actor "
+EVENT_SELECT = ("SELECT e.revision,e.action,e.status,e.note,e.evidence,e.research,e.pause_reason,e.created,a.username AS actor "
                 "FROM agent_goal_events e JOIN accounts a ON a.id=e.actor_id WHERE e.goal_id=?")
 
 
 def visible_event(db, participants, event):
     result = dict(event)
+    if result["pause_reason"] is None:
+        del result["pause_reason"]
     research = result.pop("research")
     if research is not None:
         result["research"] = json.loads(research)
@@ -264,6 +270,26 @@ def visible_event(db, participants, event):
         result.pop("research", None)
         result.update(note="", evidence=[], redacted=True)
     return result
+
+
+def pause_context(db, participants, goal):
+    event = db.execute(EVENT_SELECT + " AND e.revision=?", (goal["id"], goal["revision"])).fetchone()
+    if goal["attention"] == "approval":
+        reason = "The requester must approve the next round."
+    elif goal["attention"] == "stalled":
+        reason = "The server marked repeated work as stalled. Add research direction before retrying."
+    else:
+        reason = "The requester paused this goal."
+    context = {"pause_reason": (event["pause_reason"] if event else None) or reason}
+    if not event or event["action"] not in ("submit", "block"):
+        event = db.execute(EVENT_SELECT + " AND e.action IN ('submit','block','progress') ORDER BY e.revision DESC LIMIT 1",
+                           (goal["id"],)).fetchone()
+    if event:
+        visible = visible_event(db, participants, event)
+        direction = visible.get("research", {}).get("next_step") or visible["note"]
+        if direction:
+            context["pause_next_step"] = direction
+    return context
 
 
 def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False, events_limit=None):
@@ -316,6 +342,9 @@ def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_
         "latest_requester_direction": visible_event(db, participants, latest_direction) if latest_direction else None,
         "last_submission": detail.get("last_submission"),
     }
+    for key in ("pause_reason", "pause_next_step"):
+        if key in goal:
+            detail[key] = detail["handoff"][key] = goal[key]
     return detail
 
 
@@ -365,18 +394,42 @@ def create(db, account, data, now):
     return goal_id, status
 
 
-def stalled(db, goal_id, action, note, evidence):
-    rows = db.execute("""SELECT action,note,evidence FROM agent_goal_events WHERE goal_id=?
+EVIDENCE_REVISION_TABLES = {
+    "document": "documents",
+    "finding": "research_findings",
+    "research_goal": "research_goals",
+    "experiment": "experiments",
+}
+
+
+def evidence_keys(items):
+    return {(item["kind"], item["id"], item.get(f'{item["kind"]}_revision')) for item in items}
+
+
+def normalized_note(note):
+    return " ".join(note.casefold().split())
+
+
+def stall_reason(db, goal_id, action, note, evidence):
+    rows = db.execute("""SELECT action,note,evidence,revision FROM agent_goal_events WHERE goal_id=?
                          AND action IN ('submit','block','retry') ORDER BY revision DESC LIMIT 2""",
                       (goal_id,)).fetchall()
     if len(rows) != 2 or any(row["action"] != action for row in rows):
-        return False
+        return None
     if action == "block":
-        normalized = " ".join(note.casefold().split())
-        return all(" ".join(row["note"].casefold().split()) == normalized for row in rows)
-    recent, older = ({(item["kind"], item["id"]) for item in json.loads(row["evidence"])} for row in rows)
-    current = {(item["kind"], item["id"]) for item in evidence}
-    return recent <= older and current <= older
+        if all(normalized_note(row["note"]) == normalized_note(note) for row in rows):
+            return "Auto-paused after the same blocker was reported three times. Provide direction to resolve it."
+        return None
+
+    recent, older = (evidence_keys(json.loads(row["evidence"])) for row in rows)
+    current = evidence_keys(evidence)
+    if not (older or recent or current):
+        if all(normalized_note(row["note"]) == normalized_note(note) for row in rows):
+            return "Auto-paused after three submissions with the same note and no evidence. Provide a new research direction."
+    elif recent <= older and current <= older:
+        return (f"Auto-paused after two consecutive submissions added no evidence beyond goal revision "
+                f'{rows[1]["revision"]}. Provide a new source or research direction.')
+    return None
 
 
 def research_record(data):
@@ -401,7 +454,7 @@ def update(db, account, data):
         return read(db, account, goal_id=previous["goal_id"])
 
     now = int(time.time())
-    evidence, note, research = [], "", None
+    evidence, note, research, pause_reason = [], "", None, None
     if "research" in data:
         if action != "submit":
             raise ValueError("A research record belongs to a submission.")
@@ -436,17 +489,23 @@ def update(db, account, data):
             raise ValueError("Both participants must be able to read the evidence.") from None
         if action == "submit":
             for item in evidence:
-                if item["kind"] == "document":
-                    version = db.execute("""
-                        SELECT v.revision FROM document_versions v
+                kind = item["kind"]
+                table = EVIDENCE_REVISION_TABLES.get(kind)
+                if table == "documents":
+                    version = db.execute("""SELECT v.revision FROM document_versions v
                         JOIN documents d ON d.id=v.document_id AND d.revision=v.revision
-                        WHERE v.document_id=?
-                    """, (item["id"],)).fetchone()
-                    if version is not None:
-                        item["document_revision"] = version["revision"]
+                        WHERE v.document_id=?""", (item["id"],)).fetchone()
+                elif table:
+                    version = db.execute(f"SELECT revision FROM {table} WHERE id=?", (item["id"],)).fetchone()
+                else:
+                    continue
+                if version is not None:
+                    item[f"{kind}_revision"] = version["revision"]
         attention = "approval" if action == "release" and row["require_approval"] else ""
-        if row["continuous"] and action in ("submit", "block") and stalled(db, goal_id, action, note, evidence):
-            status, attention = "paused", "stalled"
+        if row["continuous"] and action in ("submit", "block"):
+            pause_reason = stall_reason(db, goal_id, action, note, evidence)
+            if pause_reason:
+                status, attention = "paused", "stalled"
         revision = row["revision"] + 1
         claimant_id, claimant_role = row["agent_id"], row["agent_role"]
         if action == "start" and claimant_id is None:
@@ -456,8 +515,8 @@ def update(db, account, data):
         db.execute("UPDATE agent_goals SET status=?,revision=?,updated=?,agent_id=?,agent_role=?,attention=? WHERE id=?",
                    (status, revision, now, claimant_id, claimant_role, attention, goal_id))
     db.execute(
-        """INSERT INTO agent_goal_events(goal_id,revision,actor_id,request_id,request_hash,action,status,note,evidence,created,research)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (goal_id, revision, account["id"], request_id, digest, action, status, note, json.dumps(evidence), now, json.dumps(research) if research is not None else None),
+        """INSERT INTO agent_goal_events(goal_id,revision,actor_id,request_id,request_hash,action,status,note,evidence,created,research,pause_reason)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (goal_id, revision, account["id"], request_id, digest, action, status, note, json.dumps(evidence), now, json.dumps(research) if research is not None else None, pause_reason),
     )
     return read(db, account, goal_id=goal_id)

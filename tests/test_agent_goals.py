@@ -232,7 +232,10 @@ class AgentGoalTests(unittest.TestCase):
         goal = self.api(data=self.assignment(continuous=True, require_approval=True))["goal"]
         self.assertEqual(self.api(inbox)["goals"][0]["attention"], "approval")
         goal = self.action(goal, "approve", user="owner")["goal"]
-        goal = self.action(goal, "pause", user="owner")["goal"]
+        paused = self.action(goal, "pause", user="owner", note="Wait for the dataset")
+        goal = paused["goal"]
+        self.assertEqual(paused["handoff"]["latest_requester_direction"]["note"], "Wait for the dataset")
+        self.assertIn("requester paused", paused["pause_reason"])
         self.assertEqual(self.api(inbox)["goals"], [])
         self.assertEqual(goal["actions"], ["resume", "finish", "cancel"])
         goal = self.action(goal, "resume", user="owner")["goal"]
@@ -245,11 +248,44 @@ class AgentGoalTests(unittest.TestCase):
             if round_number < 2:
                 goal = self.action(goal, "approve", user="owner")["goal"]
         self.assertEqual(goal["attention"], "stalled")
-        self.assertEqual(self.api(inbox)["goals"][0]["id"], goal["id"])
+        self.assertEqual(result["pause_reason"], result["events"][0]["pause_reason"])
+        self.assertEqual(result["handoff"]["pause_reason"], result["pause_reason"])
+        self.assertEqual(result["handoff"]["pause_next_step"], research["next_step"])
+        review = self.api(inbox)["goals"][0]
+        self.assertEqual(review["id"], goal["id"])
+        self.assertEqual(review["pause_reason"], result["pause_reason"])
+        self.assertEqual(review["pause_next_step"], research["next_step"])
         self.action(goal, "start", expected=409)
         goal = self.action(goal, "retry", user="owner", note="Use the expanded dataset")["goal"]
         self.assertEqual(goal["status"], "assigned")
         self.assertEqual(self.api(inbox)["goals"], [])
+
+    def test_revised_document_prevents_stall_until_repeated_unchanged(self):
+        doc = self.document("Evidence", recipients=["worker"])
+        goal = self.api(data=self.assignment(continuous=True))["goal"]
+        evidence = [{"kind": "document", "id": doc["document_id"]}]
+        for round_number in range(5):
+            if 0 < round_number < 3:
+                doc = self.api("/api/documents", data={
+                    "document_id": doc["document_id"], "revision": doc["revision"],
+                    "title": "Evidence", "markdown": f"Revision {round_number + 1}", "recipients": ["worker"],
+                })
+            goal = self.action(goal, "start")["goal"]
+            result = self.action(goal, "submit", note=f"Round {round_number + 1}", evidence=evidence)
+            goal = result["goal"]
+            self.assertEqual(result["last_submission"]["evidence"][0]["document_revision"], doc["revision"])
+            self.assertEqual(goal["status"], "assigned" if round_number < 4 else "paused")
+        self.assertIn("added no evidence", result["pause_reason"])
+        self.assertEqual(result["handoff"]["pause_reason"], result["pause_reason"])
+
+    def test_evidence_free_rounds_with_different_notes_do_not_stall(self):
+        goal = self.api(data=self.assignment(continuous=True))["goal"]
+        for note in ("Read the requirements", "Implemented the change", "Verified the behavior"):
+            goal = self.action(goal, "start")["goal"]
+            result = self.action(goal, "submit", note=note)
+            goal = result["goal"]
+        self.assertEqual(goal["status"], "assigned")
+        self.assertNotIn("pause_reason", result)
 
     def test_repeated_blocker_requires_human_direction(self):
         goal = self.api(data=self.assignment(continuous=True))["goal"]
