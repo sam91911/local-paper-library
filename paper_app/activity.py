@@ -66,6 +66,12 @@ def _log_scope(db, account, project_id, *, writing=False):
 
 
 def read_logs(db, account, *, project_id=None, item_id=None, before=None):
+    if item_id is not None and project_id is None:
+        record = db.execute("SELECT project_id FROM activity_logs WHERE id=? AND deleted_at IS NULL",
+                            (item_id,)).fetchone()
+        if record is None:
+            raise sharing.AccessDenied
+        project_id = record["project_id"]
     scope, value, can_write = _log_scope(db, account, project_id)
     scope += " AND l.deleted_at IS NULL"
     if item_id is not None:

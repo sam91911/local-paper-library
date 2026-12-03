@@ -32,7 +32,11 @@ class ActivityTests(unittest.TestCase):
     def test_personal_and_project_logs_branch_and_paginate_without_leaking_text(self):
         create = {"title": "Bench session", "body": "  Preserve spacing\n"}
         personal = self.api("/api/logs", create)["id"]
-        self.api("/api/logs", user="writer", id=personal, expected=404)
+        self.assertEqual(self.api("/api/logs", id=personal)["log"]["id"], personal)
+        self.assertEqual(self.api("/api/logs", project_id=self.project, id=personal, expected=404),
+                         {"error": "Log unavailable."})
+        self.assertEqual(self.api("/api/logs", user="writer", id=personal, expected=404),
+                         {"error": "Log unavailable."})
         shared = self.api("/api/logs", {**create, "project_id": self.project})["id"]
         self.api("/api/logs", {**create, "project_id": self.project, "parent_id": personal}, expected=403)
         self.api("/api/logs", {**create, "parent_id": shared}, expected=403)
@@ -42,19 +46,40 @@ class ActivityTests(unittest.TestCase):
             self.api("/api/logs", {**create, "project_id": self.project, "parent_id": shared}, user="writer")["id"]
             for _ in range(activity.PAGE_SIZE + 1)
         ]
-        root = self.api("/api/logs", user="reader", project_id=self.project, id=shared)
+        root = self.api("/api/logs", user="reader", id=shared)
+        self.assertEqual(root, self.api("/api/logs", user="reader", project_id=self.project, id=shared))
+        self.assertEqual(self.api("/api/logs", user="outsider", id=shared, expected=404),
+                         {"error": "Log unavailable."})
+        other = self.api("/api/projects", {"action": "create", "title": "Other"})["project"]["id"]
+        self.assertEqual(self.api("/api/logs", project_id=other, id=shared, expected=404),
+                         {"error": "Log unavailable."})
         self.assertFalse(root["can_write"])
         self.assertEqual(root["log"]["body"], create["body"])
         self.assertIsNone(root["log"]["parent_id"])
         self.assertEqual([entry["id"] for entry in root["logs"]], list(reversed(children[1:])))
         self.assertTrue(all("body" not in entry and entry["root_id"] == shared for entry in root["logs"]))
-        tail = self.api("/api/logs", project_id=self.project, id=shared, before=root["next_before"])
+        tail = self.api("/api/logs", user="reader", id=shared, before=root["next_before"])
         self.assertEqual([entry["id"] for entry in tail["logs"]], children[:1])
         last = self.api("/api/logs", {**create, "project_id": self.project, "parent_id": children[0]})["id"]
         detail = self.api("/api/logs", project_id=self.project, id=last)["log"]
         self.assertEqual((detail["parent_id"], detail["root_id"]), (children[0], shared))
         self.assertEqual([item["id"] for item in self.api("/api/logs")["logs"]], [personal])
         self.assertEqual(self.api("/api/documents")["documents"], [])
+
+    def test_api_reports_missing_parameters_and_unavailable_resources(self):
+        cases = (
+            ("/api/project-issues", {"id": 2}, 400, "project_id is required."),
+            ("/api/project-browser", {}, 400, "id is required."),
+            ("/api/project-diff", {}, 400, "id is required."),
+            ("/api/project-search", {}, 400, "id is required."),
+            ("/api/project-search", {"id": self.project}, 400, "q is required."),
+            ("/api/tasks", {"id": 99}, 404, "Task unavailable."),
+            ("/api/project-issues", {"project_id": self.project, "id": 99}, 404, "Project issue unavailable."),
+            ("/api/projects", {"id": 99}, 404, "Project unavailable."),
+        )
+        for route, params, code, message in cases:
+            with self.subTest(route=route, params=params):
+                self.assertEqual(self.api(route, expected=code, **params), {"error": message})
 
     def test_issues_use_project_access_and_stay_out_of_tasks(self):
         create = {"project_id": self.project, "title": "Verify results", "body": "Check the reproduction.", "assignee": "writer"}

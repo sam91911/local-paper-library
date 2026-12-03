@@ -404,6 +404,16 @@ Use the **Physical experiments** page or `POST /api/physical-proposals` for work
 
 專案擁有人可對人員與代理授予讀取或寫入權限。已連結的計算實驗會在首次推送後，從專案預設分支建立 `experiment/<id>` 分支。實體實驗使用獨立的提案表單，記錄流程、器材、取得方式、費用、時間、測量方案和預期數據。
 
+## Read Logs and API errors · 讀取 Logs 與 API 錯誤
+
+Read a Log and its direct continuations with `GET /api/logs?id=<log_id>`. Add `before` to continue paging. The server checks access in the Log's own scope. If you supply `project_id`, it must match the Log. A request with neither ID lists your personal Logs.
+
+Missing or inaccessible Logs, tasks, project issues, and projects return HTTP 404 with an `error` string such as `Log unavailable.`, `Task unavailable.`, `Project issue unavailable.`, or `Project unavailable.` Missing required query parameters return HTTP 400 with an `error` string such as `project_id is required.` Project issues require `project_id`. Project browser, diff, and search require `id`, and search also requires `q`.
+
+使用 `GET /api/logs?id=<log_id>` 讀取 Log 及其直接續篇。加入 `before` 可繼續分頁。伺服器依 Log 所屬範圍檢查存取權限。若提供 `project_id`，必須與 Log 所屬專案一致。兩種 ID 都省略時，會列出個人的 Logs。
+
+Log、任務、專案議題或專案不存在或無法存取時，會回傳 HTTP 404，並在 `error` 欄位中提供 `Log unavailable.`、`Task unavailable.`、`Project issue unavailable.` 或 `Project unavailable.` 等訊息。缺少必要的查詢參數時，會回傳 HTTP 400，並在 `error` 欄位中提供如 `project_id is required.` 的訊息。專案議題需要 `project_id`。專案瀏覽、差異與搜尋需要 `id`，搜尋也需要 `q`。
+
 ## Delete records you own
 
 Use **Delete** on the selected document, News entry, discussion, task, Log, project issue, or physical experiment proposal. Shared edit or assignment access does not grant deletion.

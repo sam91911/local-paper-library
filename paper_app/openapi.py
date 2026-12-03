@@ -745,7 +745,7 @@ PATHS = {
             obj({"log": obj({**LOG_RECORD, "body": STRING, "can_delete": BOOLEAN}), "logs": array(obj(LOG_RECORD)),
                  "next_before": nullable(ID), "can_write": BOOLEAN}, ("logs", "next_before", "can_write")),
             params=(param("project_id", ID), param("id", ID), BEFORE),
-            description="Without project_id, the scope is the current account’s private logs."),
+            description="With id, project_id is optional and access is checked in the Log’s scope. Without either id or project_id, list the current account’s private Logs."),
         "post": operation("Start, continue, or delete a log in the same scope", acknowledgement("id", id=ID),
             body={"oneOf": [obj({**LOG_FIELDS, "body": schema("string", maxLength=50000)}, ("title", "body")),
                             obj({"action": enum("delete"), "id": ID, "project_id": nullable(ID)}, ("action", "id"))]},

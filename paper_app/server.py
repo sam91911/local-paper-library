@@ -357,6 +357,13 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.redirect("/account", self.session_cookie(token))
 
+    @staticmethod
+    def validate_required_query(route, params):
+        for parameter in openapi.PATHS[route]["get"].get("parameters", ()):
+            name = parameter["name"]
+            if parameter["in"] == "query" and parameter.get("required") and not params.get(name, [""])[0]:
+                raise ValueError(f"{name} is required.")
+
     def do_GET(self):
         if not self.origin_allowed():
             self.send_json(403, {"error": "Library origin required"})
@@ -399,7 +406,8 @@ class Handler(BaseHTTPRequestHandler):
         elif route in ("/api/project-browser", "/api/project-branches", "/api/project-diff", "/api/project-image", "/api/project-search"):
             try:
                 params = parse_qs(url.query, keep_blank_values=True)
-                project_id = skills.query_id(params.get("id", [""])[0])
+                self.validate_required_query(route, params)
+                project_id = skills.query_id(params["id"][0])
                 offset = params.get("offset", ["0"])[0]
                 if not re.fullmatch(r"[0-9]{1,9}", offset):
                     raise ValueError("Choose a valid history offset.")
@@ -487,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             except accounts.SignInRequired:
                 self.send_json(401, {"error": "Sign in to continue."})
             except (sharing.AccessDenied, LookupError):
-                self.send_json(404, {"error": "Resource unavailable."})
+                self.send_json(404, {"error": "Project unavailable." if route == "/api/projects" else "Resource unavailable."})
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             except storage.ERRORS:
@@ -615,6 +623,7 @@ class Handler(BaseHTTPRequestHandler):
                                           statuses=params.get("status", ()), fields=params.get("fields", [None])[0])
                     elif route in ("/api/logs", "/api/project-issues"):
                         params = parse_qs(url.query, keep_blank_values=True)
+                        self.validate_required_query(route, params)
                         try:
                             ids = {name: skills.query_id(params[name][0]) for name in ("project_id", "id", "before")
                                    if name in params}
@@ -653,7 +662,9 @@ class Handler(BaseHTTPRequestHandler):
             except accounts.SignInRequired:
                 self.send_json(401, {"error": "Sign in to continue."})
             except sharing.AccessDenied:
-                self.send_json(404, {"error": "Research item unavailable."})
+                label = {"/api/tasks": "Task", "/api/logs": "Log",
+                         "/api/project-issues": "Project issue"}.get(route, "Research item")
+                self.send_json(404, {"error": f"{label} unavailable."})
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             except storage.ERRORS as error:

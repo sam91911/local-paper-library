@@ -122,11 +122,8 @@ def check_reference(db, account, item):
     elif kind == "task":
         tasks.read(db, account, task_id=item_id)
     elif kind == "log":
-        row = db.execute("SELECT project_id FROM activity_logs WHERE id=?", (item_id,)).fetchone()
-        if row is None:
-            raise sharing.AccessDenied
-        project_id = row["project_id"]
-        activity.read_logs(db, account, project_id=project_id, item_id=item_id)
+        result = activity.read_logs(db, account, item_id=item_id)
+        project_id = result["log"]["project_id"]
         if project_id is not None:
             return {"project_id": project_id}
     elif kind == "skill":
