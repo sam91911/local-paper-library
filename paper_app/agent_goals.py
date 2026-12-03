@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from . import accounts, ai_accounts, experiments, findings, goals, reviews, sharing, skills
+from . import accounts, activity, ai_accounts, experiments, findings, goals, reviews, sharing, skills, tasks
 
 GOAL_TABLE = """CREATE TABLE IF NOT EXISTS {table} (
         id INTEGER PRIMARY KEY, requester_id INTEGER NOT NULL REFERENCES accounts(id),
@@ -38,7 +38,7 @@ SCHEMA = (
 PAGE_SIZE = 50
 MAX_REQUIRED_SKILLS = 10
 HUMAN_ROLES = ("user", "member")
-SOURCE_KINDS = ("paper", "document", "thread", "finding", "research_goal", "experiment")
+SOURCE_KINDS = ("paper", "document", "thread", "finding", "research_goal", "experiment", "task", "log")
 STATES = ("assigned", "in_progress", "blocked", "paused", "submitted", "completed", "canceled")
 OWNER_ACTIONS = {
     "pause": (("assigned", "in_progress", "blocked"), "paused"),
@@ -119,6 +119,16 @@ def check_reference(db, account, item):
             return {key: target[key] for key in ("paper_id", "document_id") if target[key] is not None}
     elif kind == "experiment":
         experiments.require_experiment(db, item_id, account)
+    elif kind == "task":
+        tasks.read(db, account, task_id=item_id)
+    elif kind == "log":
+        row = db.execute("SELECT project_id FROM activity_logs WHERE id=?", (item_id,)).fetchone()
+        if row is None:
+            raise sharing.AccessDenied
+        project_id = row["project_id"]
+        activity.read_logs(db, account, project_id=project_id, item_id=item_id)
+        if project_id is not None:
+            return {"project_id": project_id}
     elif kind == "skill":
         return skills.active_reference(db, account, item_id)
     else:
@@ -423,9 +433,9 @@ def stall_reason(db, goal_id, action, note, evidence):
 
     recent, older = (evidence_keys(json.loads(row["evidence"])) for row in rows)
     current = evidence_keys(evidence)
-    if not (older or recent or current):
+    if not (recent or current):
         if all(normalized_note(row["note"]) == normalized_note(note) for row in rows):
-            return "Auto-paused after three submissions with the same note and no evidence. Provide a new research direction."
+            return "Auto-paused after three submissions with the same note and no evidence in the last two. Provide a new research direction."
     elif recent <= older and current <= older:
         return (f"Auto-paused after two consecutive submissions added no evidence beyond goal revision "
                 f'{rows[1]["revision"]}. Provide a new source or research direction.')

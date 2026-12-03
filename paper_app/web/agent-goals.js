@@ -88,12 +88,14 @@ function references(value) {
 function addReferences(parent, references) {
   if (!references.length) return;
   const items = add(parent, "ul");
-  for (const {kind, id, document_id, paper_id} of references) {
+  for (const {kind, id, document_id, paper_id, project_id} of references) {
     const row = add(items, "li");
     const label = `${kind.replaceAll("_", " ")} #${id}`;
     const links = {
       document: `/documents?document=${id}`,
       paper: `/papers?paper=${id}`,
+      task: `/tasks?task=${id}`,
+      log: `/logs?id=${id}${project_id ? `&project_id=${project_id}` : ""}`,
       experiment: `/experiments?id=${id}`,
       finding: `/documents?document=${document_id}&finding=${id}`,
       research_goal: `/documents?document=${document_id}&goal=${id}`,

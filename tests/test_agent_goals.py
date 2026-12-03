@@ -287,6 +287,61 @@ class AgentGoalTests(unittest.TestCase):
         self.assertEqual(goal["status"], "assigned")
         self.assertNotIn("pause_reason", result)
 
+    def test_two_evidence_free_rounds_after_a_citation_use_normalized_notes(self):
+        document_id = self.document("Evidence", recipients=["worker"])["document_id"]
+        citation = {"kind": "document", "id": document_id}
+        for notes, expected in (
+            (("Read the report", "Made a change", "Verified the change"), "assigned"),
+            (("Read the report", "read  the report", "READ THE REPORT"), "paused"),
+        ):
+            with self.subTest(notes=notes):
+                goal = self.api(data=self.assignment(continuous=True))["goal"]
+                for note, evidence in zip(notes, ([citation], [], [])):
+                    goal = self.action(goal, "start")["goal"]
+                    result = self.action(goal, "submit", note=note, evidence=evidence)
+                    goal = result["goal"]
+                self.assertEqual(goal["status"], expected)
+                if expected == "paused":
+                    self.assertIn("same note", result["pause_reason"])
+
+    def test_task_and_log_evidence_requires_both_participants_to_have_access(self):
+        task = self.api("/api/tasks", data={"title": "Shared task", "assignee": "worker"})["id"]
+        private_task = self.api("/api/tasks", data={"title": "Private task"})["id"]
+        project = self.api("/api/projects", data={"action": "create", "title": "Shared project"})["project"]["id"]
+        self.api("/api/projects", data={"action": "share", "id": project, "username": "worker", "access": "read"})
+        log = self.api("/api/logs", data={"title": "Project Log", "body": "Work done", "project_id": project})["id"]
+        private_log = self.api("/api/logs", data={"title": "Personal Log", "body": "Work done"})["id"]
+        private_project = self.api("/api/projects", data={
+            "action": "create", "title": "Private project",
+        })["project"]["id"]
+        private_project_log = self.api("/api/logs", data={
+            "title": "Private project Log", "body": "Work done", "project_id": private_project,
+        })["id"]
+        goal = self.api(data=self.assignment())["goal"]
+        goal = self.action(goal, "start")["goal"]
+        for kind, item_id in (("task", private_task), ("log", private_log), ("log", private_project_log)):
+            with self.subTest(kind=kind, item_id=item_id):
+                result = self.action(goal, "submit", note="Completed work", expected=400,
+                                     evidence=[{"kind": kind, "id": item_id}])
+                self.assertEqual(result["error"], "Both participants must be able to read the evidence.")
+        refs = [{"kind": "task", "id": task}, {"kind": "log", "id": log}]
+        result = self.action(goal, "submit", note="Completed work", evidence=refs)
+        self.assertEqual(result["last_submission"]["evidence"], [refs[0], {**refs[1], "project_id": project}])
+
+    def test_new_task_ids_count_as_evidence_and_repeated_task_ids_stall(self):
+        task_ids = [self.api("/api/tasks", data={
+            "title": f"Task {number + 1}", "assignee": "worker",
+        })["id"] for number in range(3)]
+        for cited_ids, expected in ((task_ids, "assigned"), ([task_ids[0]] * 3, "paused")):
+            with self.subTest(cited_ids=cited_ids):
+                goal = self.api(data=self.assignment(continuous=True))["goal"]
+                for round_number, task_id in enumerate(cited_ids, start=1):
+                    goal = self.action(goal, "start")["goal"]
+                    result = self.action(goal, "submit", note=f"Round {round_number}",
+                                         evidence=[{"kind": "task", "id": task_id}])
+                    goal = result["goal"]
+                self.assertEqual(goal["status"], expected)
+
     def test_repeated_blocker_requires_human_direction(self):
         goal = self.api(data=self.assignment(continuous=True))["goal"]
         for note in ("Missing source", "missing SOURCE", "Missing  source"):

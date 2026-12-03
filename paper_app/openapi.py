@@ -117,6 +117,7 @@ AGENT_GOAL_HANDOFF = obj({
 AGENT_GOAL_REFERENCES = schema("array", maxItems=20, items=obj(
     {"kind": enum(*agent_goals.SOURCE_KINDS), "id": ID,
      "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True},
+     "project_id": {**ID, "readOnly": True},
      **{f"{kind}_revision": {**ID, "readOnly": True, "description": "Revision captured at submission."}
         for kind in agent_goals.EVIDENCE_REVISION_TABLES}}, ("kind", "id")))
 PAPER_ID = param("paper_id", ID, required=True)

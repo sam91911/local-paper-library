@@ -17,7 +17,9 @@
   For example, use `"note":"Verify baseline extraction against Table II"`
   and cite `{"kind":"thread","id":42}` for a single-paper report comment, or
   `{"kind":"document","id":42}` for a broader report. Include new source or
-  finding IDs when available. The server records the current revision for
+  finding IDs when available. Cite project work with `{"kind":"task","id":42}`
+  or `{"kind":"log","id":42}` when both participants can read the item.
+  The server records the current revision for
   versioned evidence; a revised report can count as new evidence. If you have
   no references for a round, describe the work done in its note.
   After submitting, check the current actions before starting another round.
