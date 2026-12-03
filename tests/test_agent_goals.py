@@ -79,6 +79,53 @@ class AgentGoalTests(unittest.TestCase):
         self.api(route + "&events_limit=1", user="other", expected=404)
         self.api(route + "&events_limit=1", user=None, expected=401)
 
+    def test_requester_direction_preserves_goal_state_and_reaches_worker(self):
+        def direct(goal, note="Check a second baseline"):
+            result = self.action(goal, "direct", user="owner", note=note)
+            updated = result["goal"]
+            for field in ("status", "attention", "agent"):
+                self.assertEqual(updated[field], goal[field])
+            self.assertEqual(updated["revision"], goal["revision"] + 1)
+            self.assertTrue(result["handoff"]["direction_pending"])
+            self.assertEqual(result["handoff"]["latest_requester_direction"]["note"], note)
+            return updated
+
+        goal = self.api(data=self.assignment())["goal"]
+        self.action(goal, "direct", user="owner", expected=400)
+        goal = direct(goal)
+        active = self.action(goal, "start")["goal"]
+        self.assertNotIn("direct", active["actions"])
+        self.action(active, "direct", note="Agent direction", expected=409)
+        goal = direct(active)
+        notice = next(item for item in self.api("/api/unseen", user="worker")["notices"]
+                      if item["kind"] == "goal" and item["id"] == goal["id"])
+        self.assertEqual(notice["title"], "Agent goal direction added")
+        self.assertEqual(notice["excerpt"], "Check a second baseline")
+        conflict = self.action(active, "submit", note="A result", expected=409)
+        self.assertEqual(conflict["error"], "The requester added direction. Reload the goal before continuing.")
+        blocked = self.action(goal, "block", note="Need data")
+        self.assertFalse(blocked["handoff"]["direction_pending"])
+        goal = direct(blocked["goal"])
+        goal = direct(self.action(goal, "pause", user="owner")["goal"])
+        goal = self.action(goal, "resume", user="owner")["goal"]
+        goal = self.action(goal, "start")["goal"]
+        submitted = self.action(goal, "submit", note="A result")
+        self.assertFalse(submitted["handoff"]["direction_pending"])
+        goal = direct(submitted["goal"])
+        self.assertNotIn("direct", self.action(goal, "accept", user="owner")["goal"]["actions"])
+        goal = direct(self.api(data=self.assignment())["goal"])
+        self.assertNotIn("direct", self.action(goal, "cancel", user="owner")["goal"]["actions"])
+
+    def test_requester_direction_preserves_continuous_stall_detection(self):
+        goal = self.api(data=self.assignment(continuous=True))["goal"]
+        for _ in range(3):
+            goal = self.action(goal, "start")["goal"]
+            result = self.action(goal, "submit", note="Same result")
+            goal = self.action(result["goal"], "direct", user="owner", note="Check more samples")["goal"]
+        self.assertEqual(goal["attention"], "stalled")
+        detail = self.api(f"{ROUTE}?id={goal['id']}")
+        self.assertEqual(detail["handoff"]["pause_reason"], result["handoff"]["pause_reason"])
+
     def test_goal_creation_requires_the_operator_of_every_agent(self):
         self.api(user=None, data=self.assignment(), expected=401)
         for user in ("writer", "worker", "another-owner"):
@@ -207,7 +254,7 @@ class AgentGoalTests(unittest.TestCase):
         self.assertEqual(detail["handoff"], {
             "version": 1, "goal_id": goal["id"], "revision": goal["revision"],
             "actions": detail["goal"]["actions"], "last_submission": detail["last_submission"],
-            "latest_requester_direction": detail["last_approval"],
+            "latest_requester_direction": detail["last_approval"], "direction_pending": True,
         })
         self.action(goal, "start", user="other", expected=409)
         goal = self.action(goal, "start")["goal"]
@@ -237,7 +284,7 @@ class AgentGoalTests(unittest.TestCase):
         self.assertEqual(paused["handoff"]["latest_requester_direction"]["note"], "Wait for the dataset")
         self.assertIn("requester paused", paused["pause_reason"])
         self.assertEqual(self.api(inbox)["goals"], [])
-        self.assertEqual(goal["actions"], ["resume", "finish", "cancel"])
+        self.assertEqual(goal["actions"], ["direct", "resume", "finish", "cancel"])
         goal = self.action(goal, "resume", user="owner")["goal"]
         research = {"findings": "No new evidence", "uncertainty": "Limited sample", "next_step": "Check another baseline"}
         for round_number in range(3):

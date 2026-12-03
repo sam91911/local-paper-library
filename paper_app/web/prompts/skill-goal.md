@@ -4,6 +4,8 @@
   latest progress, submission and approval when available. Read each entry in
   `required_skills` using its `api_path` and your enrolled identity. Report
   a blocker if a required skill is unavailable.
+- At the start of each round and after a 409, read `handoff.direction_pending`
+  and `handoff.latest_requester_direction`.
 - For continuous goals, use the last submission, its linked report, and recent
   progress to pick up the next research question. Read current requester guidance.
   Do one bounded round per check.

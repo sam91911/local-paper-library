@@ -3,6 +3,7 @@
 const element = id => document.getElementById(id);
 const status = element("agent-goal-status");
 const createForm = element("set-agent-goal");
+const directionForm = element("agent-goal-direction");
 const actionForm = element("agent-goal-action");
 const list = element("agent-goal-list");
 const historyList = element("agent-goal-history");
@@ -18,7 +19,7 @@ let schedules = [];
 const labels = {
   assigned: "Assigned", in_progress: "In progress", blocked: "Blocked", paused: "Paused",
   submitted: "Submitted", completed: "Completed", canceled: "Canceled",
-  create: "Created goal", start: "Start or resume work", progress: "Record progress", block: "Report blocker",
+  direct: "Add direction", create: "Created goal", start: "Start or resume work", progress: "Record progress", block: "Report blocker",
   submit: "Submit result", pause: "Pause", resume: "Resume", request_changes: "Request changes",
   accept: "Accept result", release: "Release claim", cancel: "Cancel goal",
   approve: "Approve next round", finish: "Finish goal", retry: "Retry stalled research",
@@ -183,7 +184,7 @@ function showEvents(events, nextBefore, append = false) {
   if (!append) historyList.replaceChildren();
   for (const event of events) {
     const row = add(historyList, "li");
-    add(row, "strong", labels[event.action]);
+    add(row, "strong", event.action === "direct" ? "Requester direction" : labels[event.action]);
     add(row, "p", `${event.actor} · ${formatTimestamp(event.created * 1000)}`);
     if (event.pause_reason) add(row, "p", event.pause_reason);
     showResearch(row, event);
@@ -247,10 +248,12 @@ function showGoal({goal, events, next_before, last_submission, handoff}) {
     add(machine, "pre", JSON.stringify(handoff, null, 2), "goal-brief-text");
   }
   showPause(content, goal);
-  actionForm.hidden = goal.actions.length === 0;
+  directionForm.hidden = !goal.actions.includes("direct");
+  const statusActions = goal.actions.filter(action => action !== "direct");
+  actionForm.hidden = statusActions.length === 0;
   const action = actionForm.elements.action;
   action.replaceChildren();
-  for (const value of goal.actions) add(action, "option", labels[value]).value = value;
+  for (const value of statusActions) add(action, "option", labels[value]).value = value;
   updateResearchFields();
   showEvents(events, next_before);
 }
@@ -284,6 +287,18 @@ createForm.addEventListener("submit", event => {
     history.replaceState(null, "", `/agent-goals?id=${result.goal.id}`);
     await loadList();
     status.textContent = "Goal saved.";
+  });
+});
+
+directionForm.addEventListener("submit", event => {
+  event.preventDefault();
+  run(async () => {
+    const result = await post({id: activeGoal.id, revision: activeGoal.revision, action: "direct",
+      note: directionForm.elements.note.value});
+    directionForm.reset();
+    showGoal(result);
+    await loadList();
+    status.textContent = "Direction sent.";
   });
 });
 

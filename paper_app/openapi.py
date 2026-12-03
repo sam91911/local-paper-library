@@ -112,8 +112,9 @@ AGENT_GOAL_PAUSE = {"pause_reason": STRING, "pause_next_step": STRING}
 AGENT_GOAL_HANDOFF = obj({
     "version": schema("integer", enum=[1]), "goal_id": ID, "revision": ID, "actions": array(AGENT_GOAL_ACTION),
     "latest_requester_direction": nullable(ref("AgentGoalEvent")),
+    "direction_pending": {"type": "boolean", "description": "Whether requester direction follows the latest agent submission or blocker report."},
     "last_submission": nullable(ref("AgentGoalEvent")), **AGENT_GOAL_PAUSE,
-}, ("version", "goal_id", "revision", "actions", "latest_requester_direction", "last_submission"))
+}, ("version", "goal_id", "revision", "actions", "latest_requester_direction", "direction_pending", "last_submission"))
 AGENT_GOAL_REFERENCES = schema("array", maxItems=20, items=obj(
     {"kind": enum(*agent_goals.SOURCE_KINDS), "id": ID,
      "document_id": {**ID, "readOnly": True}, "paper_id": {**ID, "readOnly": True},
@@ -494,7 +495,7 @@ PATHS = {
                         "Continuous goals stay open until the requester finishes or cancels them. "
                         "When require_approval is true, the requester must approve the first and each subsequent round. "
                         "Retry an identical update with the same request_id. "
-                        "A stale revision returns 409. Progress, block, request_changes and retry require a note. "
+                        "A stale revision returns 409. Progress, block, request_changes, retry and direct require a note. "
                         "Submit a note or a structured research record with evidence.",
             security=[{"ApplicationKey": []}, {"BrowserSession": []}]),
     },

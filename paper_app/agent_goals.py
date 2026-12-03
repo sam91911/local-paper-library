@@ -41,6 +41,7 @@ HUMAN_ROLES = ("user", "member")
 SOURCE_KINDS = ("paper", "document", "thread", "finding", "research_goal", "experiment", "task", "log")
 STATES = ("assigned", "in_progress", "blocked", "paused", "submitted", "completed", "canceled")
 OWNER_ACTIONS = {
+    "direct": (STATES[:-2], None),
     "pause": (("assigned", "in_progress", "blocked"), "paused"),
     "resume": (("paused",), "assigned"),
     "request_changes": (("submitted",), "in_progress"),
@@ -280,7 +281,9 @@ def visible_event(db, participants, event):
 
 
 def pause_context(db, participants, goal):
-    event = db.execute(EVENT_SELECT + " AND e.revision=?", (goal["id"], goal["revision"])).fetchone()
+    event = db.execute(
+        EVENT_SELECT + " AND e.action<>'direct' ORDER BY e.revision DESC LIMIT 1", (goal["id"],),
+    ).fetchone()
     if goal["attention"] == "approval":
         reason = "The requester must approve the next round."
     elif goal["attention"] == "stalled":
@@ -341,7 +344,12 @@ def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_
         EVENT_SELECT + " AND e.actor_id=? AND e.note<>'' ORDER BY e.revision DESC LIMIT 1",
         (goal_id, row["requester_id"]),
     ).fetchone()
+    latest_response = db.execute(
+        "SELECT MAX(revision) AS revision FROM agent_goal_events WHERE goal_id=? AND action IN ('submit','block')",
+        (goal_id,),
+    ).fetchone()["revision"]
     detail["handoff"] = {
+        "direction_pending": bool(latest_direction and latest_direction["revision"] > (latest_response or 0)),
         "version": 1,
         "goal_id": goal_id,
         "revision": goal["revision"],
@@ -477,18 +485,25 @@ def update(db, account, data):
         if row is None:
             raise LookupError("Agent goal unavailable.")
         current = summary(db, account, row)
+        owner = account["role"] in HUMAN_ROLES
         if data["revision"] != row["revision"]:
+            if not owner and action in ("progress", "submit") and row["status"] == "in_progress" and db.execute(
+                "SELECT 1 FROM agent_goal_events WHERE goal_id=? AND revision>? AND action='direct' LIMIT 1",
+                (goal_id, data["revision"]),
+            ).fetchone():
+                raise sharing.EditConflict("The requester added direction. Reload the goal before continuing.")
             raise sharing.EditConflict("This goal changed. Reload it before retrying.")
         if action not in current["actions"]:
             raise sharing.EditConflict("This action is unavailable for the current goal status.")
-        owner = account["role"] in HUMAN_ROLES
         _, status = (OWNER_ACTIONS if owner else AGENT_ACTIONS)[action]
-        if action == "submit" and row["continuous"] and not row["require_approval"]:
+        if action == "direct":
+            status = row["status"]
+        elif action == "submit" and row["continuous"] and not row["require_approval"]:
             status = "assigned"
         elif action == "release" and row["require_approval"]:
             status = "paused"
         note = text(data.get("note", research["findings"] if research else ""), "a progress note or result", 16000,
-                    required=action in ("progress", "block", "submit", "request_changes", "retry"))
+                    required=action in ("progress", "block", "submit", "request_changes", "retry", "direct"))
         evidence = references(data.get("evidence", []))
         try:
             check_references(db, participants_for(row, account), evidence)
@@ -509,7 +524,9 @@ def update(db, account, data):
                 if version is not None:
                     item[f"{kind}_revision"] = version["revision"]
         attention = "approval" if action == "release" and row["require_approval"] else ""
-        if row["continuous"] and action in ("submit", "block"):
+        if action == "direct":
+            attention = row["attention"]
+        elif row["continuous"] and action in ("submit", "block"):
             pause_reason = stall_reason(db, goal_id, action, note, evidence)
             if pause_reason:
                 status, attention = "paused", "stalled"

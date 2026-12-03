@@ -140,9 +140,18 @@ def notice_items(db, account):
             continue
         if goal["source_unavailable"]:
             continue
+        direction = db.execute(
+            agent_goals.EVENT_SELECT + " AND e.revision=? AND e.action='direct'",
+            (goal["id"], goal["revision"]),
+        ).fetchone()
+        excerpt = goal["objective"]
+        if direction:
+            event = agent_goals.visible_event(db, agent_goals.participants_for(row, account), direction)
+            excerpt = event["note"]
+        title = "Agent goal direction added" if direction else f"Agent goal {goal['status']}"
         yield {"kind": "goal", "id": goal["id"], "version": str(goal["revision"]),
-               "title": f"Agent goal {goal['status']}", "excerpt": goal["objective"][:240],
-               "search_body": goal["objective"],
+               "title": title, "excerpt": excerpt[:240],
+               "search_body": excerpt,
                "author": goal["requester"], "updated": goal["updated"], "url": f"/agent-goals?id={goal['id']}"}
 
 
