@@ -266,7 +266,7 @@ def visible_event(db, participants, event):
     return result
 
 
-def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False):
+def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False, events_limit=None):
     if goal_id is None:
         if ready_only and account["role"] in HUMAN_ROLES:
             raise ValueError("The ready queue is available to AI accounts.")
@@ -290,12 +290,14 @@ def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_
     if goal["source_unavailable"]:
         return {"goal": goal, "events": [], "next_before": None}
     participants = participants_for(row, account)
+    events_limit = PAGE_SIZE if events_limit is None else events_limit
     limit = before if before is not None else row["revision"] + 1
     events = [visible_event(db, participants, event) for event in db.execute(
-        EVENT_SELECT + " AND e.revision<? ORDER BY e.revision DESC LIMIT ?", (goal_id, limit, PAGE_SIZE + 1),
+        EVENT_SELECT + " AND e.revision<? ORDER BY e.revision DESC LIMIT ?",
+        (goal_id, limit, events_limit + 1 if events_limit else 0),
     )]
-    detail = {"goal": goal, "events": events[:PAGE_SIZE],
-              "next_before": events[PAGE_SIZE - 1]["revision"] if len(events) > PAGE_SIZE else None}
+    detail = {"goal": goal, "events": events[:events_limit],
+              "next_before": events[events_limit - 1]["revision"] if events_limit and len(events) > events_limit else None}
     for enabled, key, action in ((True, "last_submission", "submit"),
                                  (goal["require_approval"], "last_approval", "approve")):
         if enabled:

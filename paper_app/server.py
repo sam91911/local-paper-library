@@ -240,7 +240,9 @@ class Handler(BaseHTTPRequestHandler):
                 time_zone = ZoneInfo(requested).key
             except (ValueError, ZoneInfoNotFoundError):
                 pass
-        self.send_data(status, json.dumps(data).encode("utf-8"), cookie=cookie, time_zone=time_zone)
+        separators = (",", ":") if self.path.startswith("/api/") else None
+        self.send_data(status, json.dumps(data, separators=separators).encode("utf-8"),
+                       cookie=cookie, time_zone=time_zone)
 
     def session_token(self):
         return accounts.read_token(self.headers.get("Cookie"))
@@ -368,7 +370,20 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/health":
             self.read_health()
         elif route == "/api/openapi.json":
-            self.send_json(200, openapi.document(self.server.server_port, getattr(self.server, "public_url", None)))
+            params = parse_qs(url.query, keep_blank_values=True)
+            index = params.get("index", ["0"])
+            if index not in (["0"], ["1"]) or (index == ["1"] and "path" in params):
+                self.send_json(400, {"error": "Use index=1 or one or more path filters."})
+            elif index == ["1"]:
+                self.send_json(200, openapi.index())
+            else:
+                try:
+                    spec = openapi.document(self.server.server_port, getattr(self.server, "public_url", None),
+                                            paths=params.get("path", ()))
+                except LookupError:
+                    self.send_json(404, {"error": "OpenAPI path unavailable. See /api/openapi.json?index=1."})
+                else:
+                    self.send_json(200, spec)
         elif route == client_distribution.DOWNLOAD_ROUTE:
             self.download_client()
         elif route == "/api/human-invitations":
@@ -422,10 +437,24 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Choose true or false for blame.")
                         if blame == "true" and (not params.get("commit", [""])[0] or not params.get("path", [""])[0]):
                             raise ValueError("Choose a pinned file for blame.")
+                        history = params.get("history", ["1"])
+                        if history not in (["0"], ["1"]):
+                            raise ValueError("Choose 0 or 1 for history.")
+                        bounds = {}
+                        for name in ("start", "end"):
+                            if name in params:
+                                value, *duplicates = params[name]
+                                if duplicates or not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+                                    raise ValueError("Choose valid source line bounds.")
+                                bounds[name] = int(value)
+                        if bounds and (line or blame == "true"):
+                            raise ValueError("Use a line range without line or blame.")
+                        if bounds.get("end", 1_000_000_000) < bounds.get("start", 1):
+                            raise ValueError("The final line must be at or after the starting line.")
                         result = project_browser.read(
                             db, account, project_id, branch=params.get("branch", [""])[0],
                             path=params.get("path", [""])[0], commit=params.get("commit", [None])[0], offset=int(offset),
-                            line=int(line) if line else None, blame=blame == "true",
+                            line=int(line) if line else None, blame=blame == "true", history=history == ["1"], **bounds,
                         )
                 if route == "/api/project-image":
                     self.send_data(200, image, media_type)
@@ -577,9 +606,13 @@ class Handler(BaseHTTPRequestHandler):
                     storage.begin(db)
                     account = self.require_account(db)
                     if route == "/api/tasks":
-                        params = parse_qs(url.query)
+                        params = parse_qs(url.query, keep_blank_values=True)
+                        if any(len(params.get(name, ())) > 1 for name in ("id", "fields")):
+                            raise ValueError("Use a single id and fields value.")
+                        task_id = skills.query_id(params["id"][0]) if "id" in params else None
                         data = tasks.read(db, account, query=params.get("q", [None])[0],
-                                          tag=params.get("tag", [None])[0])
+                                          tag=params.get("tag", [None])[0] or None, task_id=task_id,
+                                          statuses=params.get("status", ()), fields=params.get("fields", [None])[0])
                     elif route in ("/api/logs", "/api/project-issues"):
                         params = parse_qs(url.query, keep_blank_values=True)
                         try:
@@ -822,7 +855,12 @@ class Handler(BaseHTTPRequestHandler):
                     ]
                     inbox = mentions.inbox(db, account, offset=inbox_offset)
                     data["mentions"] = [item for item in inbox["items"] if item["type"] == "mention"]
-                    data["notices"] = [item for item in inbox["items"] if item["type"] == "notice"]
+                    task_ids = {task["id"] for task in data["tasks"]}
+                    data["notices"] = [
+                        {key: item[key] for key in ("kind", "id", "version", "title", "url")}
+                        if item["kind"] == "task" and item["id"] in task_ids else item
+                        for item in inbox["items"] if item["type"] == "notice"
+                    ]
                     data["next_inbox_offset"] = inbox["next_offset"]
                     data["reviews"] = [
                         {key: review[key] for key in ("id", "kind", "target_id", "position",
@@ -847,12 +885,20 @@ class Handler(BaseHTTPRequestHandler):
             goal_id = skills.query_id(params["id"][0]) if "id" in params else None
             before = skills.query_id(params["before"][0]) if "before" in params else None
             work = params.get("work")
+            events_limit = agent_goals.PAGE_SIZE
+            if "events_limit" in params:
+                value, *duplicates = params["events_limit"]
+                if (goal_id is None or duplicates or not re.fullmatch(r"[0-9]{1,3}", value)
+                        or int(value) > agent_goals.PAGE_SIZE):
+                    raise ValueError(f"Use events_limit=0 through {agent_goals.PAGE_SIZE} on a goal detail.")
+                events_limit = int(value)
             if work is not None and (goal_id is not None or work not in (["ready"], ["attention"])):
                 raise ValueError("Use work=ready or work=attention on the goal list.")
             with library.connect(self.server.database) as db:
                 storage.begin(db)
                 result = agent_goals.read(db, self.require_account(db), goal_id=goal_id, before=before,
-                                          ready_only=work == ["ready"], attention_only=work == ["attention"])
+                                          ready_only=work == ["ready"], attention_only=work == ["attention"],
+                                          events_limit=events_limit)
             self.send_json(200, result)
         except accounts.SignInRequired:
             self.send_json(401, {"error": "Sign in to continue."})

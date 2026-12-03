@@ -48,6 +48,8 @@ class AgentGoalTests(unittest.TestCase):
             result = self.api(route, user="worker")
             self.assertEqual({task["id"] for task in result["tasks"]}, {mine, note})
             self.assertEqual([item["id"] for item in result["mentions"]], [mention])
+            notice = next(item for item in result["notices"] if item["kind"] == "task" and item["id"] == mine)
+            self.assertEqual(set(notice), {"kind", "id", "version", "title", "url"})
             self.assertEqual(result["reviews"], [])
             self.assertEqual(result["goals"], [{
                 "id": newer["id"], "status": "assigned", "actions": ["start"], "updated": newer["updated"],
@@ -57,6 +59,25 @@ class AgentGoalTests(unittest.TestCase):
             self.assertEqual({*next_page}, {"goals", "next_before"})
             self.assertEqual([goal["id"] for goal in next_page["goals"]], [older["id"]])
             self.assertIsNone(next_page["next_before"])
+
+    def test_goal_detail_events_limit_retains_handoff_and_paginates(self):
+        goal = self.api(data=self.assignment())["goal"]
+        goal = self.action(goal, "start")["goal"]
+        self.action(goal, "submit", note="Completed the check")
+        route = f"{ROUTE}?id={goal['id']}"
+        full = self.api(route, user="worker")
+        first = self.api(route + "&events_limit=1", user="worker")
+        self.assertEqual(first["events"], full["events"][:1])
+        self.assertEqual(first["handoff"], full["handoff"])
+        second = self.api(route + f"&events_limit=1&before={first['next_before']}", user="worker")
+        self.assertEqual(second["events"], full["events"][1:2])
+        compact = self.api(route + "&events_limit=0", user="worker")
+        self.assertEqual(compact, {**full, "events": [], "next_before": None})
+        for value in ("", "-1", "51", "2&events_limit=3"):
+            self.api(route + "&events_limit=" + value, user="worker", expected=400)
+        self.api(ROUTE + "?events_limit=1", user="worker", expected=400)
+        self.api(route + "&events_limit=1", user="other", expected=404)
+        self.api(route + "&events_limit=1", user=None, expected=401)
 
     def test_goal_creation_requires_the_operator_of_every_agent(self):
         self.api(user=None, data=self.assignment(), expected=401)

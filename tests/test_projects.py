@@ -273,6 +273,49 @@ class ProjectTests(unittest.TestCase):
             params = paths[endpoint]["get"]["parameters"]
             self.assertTrue(any(param["name"] == "commit" and param["required"] for param in params))
 
+    def test_project_browser_compact_history_and_line_ranges(self):
+        project_id = self.project["id"]
+        route = f"/api/project-browser?id={project_id}"
+        file = route + "&path=docs/lines.txt"
+        with tempfile.TemporaryDirectory() as directory, library.connect(self.database) as db:
+            repo = git_repos.Repository(shutil.which("git"), directory, None)
+            ref = "refs/heads/main"
+            repo.import_history(ref, [("Author", "2026-01-01 00:00:00", "Fixture", {
+                "docs/lines.txt": b"First\r\nSecond\n" + b"middle\n" * 3000 + b"Last",
+                "docs/large.txt": b"Large line\n" * 15_000 + b"Tail",
+                "docs/binary": b"\x00", "docs/empty": b"",
+            })])
+            head = repo.head(ref)
+            db.execute("UPDATE projects SET refs=?,pack=? WHERE id=?",
+                       (json.dumps({"main": head}), git_push.pack_refs(repo, head), project_id))
+
+        self.api(file + "&history=0&start=1&end=2", user="reader", expected=404)
+        self.share("reader", "read")
+        default = self.api(file, user="reader")
+        self.assertIn("history", default)
+        with patch.object(project_browser, "path_history", side_effect=AssertionError("History should be skipped")):
+            compact = self.api(file + "&history=0", user="reader")
+            self.assertEqual(compact, {key: value for key, value in default.items()
+                                       if key not in {"history", "previous_offset", "next_offset"}})
+            first = self.api(file + "&history=0&end=2", user="reader")
+        self.assertNotIn("history", first)
+        self.assertNotIn("history", self.api(route + "&path=docs&history=0"))
+        self.assertEqual(first["text"], "First\r\nSecond\n")
+        self.assertEqual(first["total_lines"], 3003)
+        self.assertTrue(first["truncated"])
+        self.assertEqual(self.api(file + "&start=1")["text"].count("\n"), 2000)
+        self.assertEqual(self.api(file + "&start=3003")["text"], "Last")
+        self.assertEqual(self.api(file + "&start=3004")["text"], "")
+        large = self.api(route + "&path=docs/large.txt&start=15001")
+        self.assertEqual((large["text"], large["total_lines"]), ("Tail", 15001))
+        empty = self.api(route + "&path=docs/empty&start=1")
+        self.assertEqual((empty["text"], empty["total_lines"], empty["truncated"]), ("", 0, False))
+        for query in ("&history=false", "&history=0&history=1", "&start=0", "&end=",
+                      "&start=2&end=1", "&start=1&start=2", "&start=1&line=1"):
+            self.api(file + query, expected=400)
+        self.api(route + "&path=docs&start=1", expected=400)
+        self.api(route + "&path=docs/binary&start=1", expected=400)
+
     def test_path_history_and_pinned_blame(self):
         project_id = self.project["id"]
         route = f"/api/project-browser?id={project_id}"

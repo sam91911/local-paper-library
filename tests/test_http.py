@@ -69,6 +69,76 @@ class HttpTests(unittest.TestCase):
     def get(self, route, auth=True):
         return self.request(route, auth)
 
+    def test_compact_openapi_index_and_slices(self):
+        route = "/api/openapi.json"
+        status, index = self.get(route + "?index=1", auth=False)
+        self.assertEqual(status, 200)
+        self.assertLess(len(index), 15_000)
+        paths = {row["path"]: row["methods"] for row in json.loads(index)["paths"]}
+        self.assertEqual(set(paths["/api/tasks"]), {"GET", "POST"})
+        self.assertTrue(paths["/api/tasks"]["GET"])
+
+        status, body = self.get(route + "?path=/api/tasks", auth=False)
+        self.assertEqual(status, 200)
+        self.assertLess(len(body), 10_000)
+        self.assertTrue(body.startswith(b'{"openapi":"3.1.0",'))
+        task_spec = json.loads(body)
+        self.assertEqual(set(task_spec["paths"]), {"/api/tasks"})
+        self.assertEqual(set(task_spec["components"]["schemas"]), {"Error"})
+        response = task_spec["paths"]["/api/tasks"]["get"]["responses"]["404"]
+        self.assertEqual(response["$ref"], "#/components/responses/404")
+
+        status, body = self.get(route + "?path=/api/project-&path=/api/agent-goals")
+        self.assertEqual(status, 200)
+        spec = json.loads(body)
+        self.assertEqual(set(spec["paths"]), {"/api/agent-goals", *(path for path in paths
+                                                                   if path.startswith("/api/project-"))})
+        self.assertEqual(set(spec["components"]["securitySchemes"]), {"ApplicationKey", "BrowserSession"})
+        image = spec["paths"]["/api/project-image"]["get"]["responses"]["200"]["content"]
+        self.assertEqual(set(image), {"image/png", "image/jpeg", "image/gif", "image/webp"})
+        for ref in set(re.findall(rb'"\$ref":"(#/[^"]+)"', body)):
+            target = spec
+            for key in ref.decode().split("/")[1:]:
+                target = target[key]
+            self.assertIsInstance(target, dict)
+
+        for query in ("?path=/unknown", "?path=", "?path=/api/tasks&path=/absent"):
+            status, body = self.get(route + query)
+            self.assertEqual(status, 404)
+            self.assertIn(b"?index=1", body)
+        for query in ("?index=2", "?index=1&index=0", "?index=1&path=/api/tasks"):
+            self.assertEqual(self.get(route + query)[0], 400)
+
+    def test_task_detail_status_and_summary_filters(self):
+        task_route = "/api/tasks"
+        with library.connect(self.db) as db:
+            member = accounts.create_account(db, "member", "example password", "member")
+            db.executemany("INSERT INTO tasks(owner_id,title,description,status) VALUES (1,?,?,?)",
+                           [(f"Fixture {n}", "Long text " * 500, status)
+                            for n in range(10) for status in ("open", "closed", "in_progress")])
+            db.execute("INSERT INTO tasks(owner_id,title,description) VALUES (?,?,?)", (member, "Private", ""))
+        status, body = self.get(task_route + "?id=1&fields=summary")
+        self.assertEqual(status, 200)
+        self.assertLess(len(body), 1_000)
+        self.assertEqual(json.loads(body), {"tasks": [{
+            "id": 1, "revision": 1, "title": "Fixture 0", "status": "open", "assignee": None,
+            "creator": "owner", "due_on": None, "tags": [],
+        }]})
+        detail = json.loads(self.get(task_route + "?id=1")[1])["tasks"]
+        self.assertEqual(len(detail), 1)
+        self.assertEqual(detail[0]["description"], "Long text " * 500)
+        self.assertEqual(json.loads(self.get(task_route + "?q=%231")[1])["tasks"], detail)
+        status, body = self.get(task_route + "?status=open&status=in_progress&fields=summary")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["tasks"]), 20)
+        self.assertEqual({row["status"] for row in json.loads(body)["tasks"]}, {"open", "in_progress"})
+        for query in ("?id=31", "?id=99", "?id=1&status=closed"):
+            self.assertEqual(self.get(task_route + query)[0], 404)
+        for query in ("?id=0", "?id=", "?id=1&id=2", "?status=", "?status=unknown",
+                      "?fields=full", "?fields=summary&fields=summary"):
+            self.assertEqual(self.get(task_route + query)[0], 400)
+        self.assertEqual(self.get(task_route + "?id=1&fields=summary", auth=False)[0], 401)
+
     def test_json_api_negotiates_request_time_zone(self):
         status, baseline = self.request("/api/account")
         self.assertEqual(status, 200)
@@ -139,9 +209,9 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn(b'id="inbox-filters"', comparison)
 
     def test_health_checks_existing_database_without_creating_a_replacement(self):
-        self.assertEqual(self.get("/api/health", False), (200, b'{"status": "ok"}'))
+        self.assertEqual(self.get("/api/health", False), (200, b'{"status":"ok"}'))
         self.db = self.db.with_name("unavailable.sqlite3")
-        self.assertEqual(self.get("/api/health", False), (503, b'{"status": "unavailable"}'))
+        self.assertEqual(self.get("/api/health", False), (503, b'{"status":"unavailable"}'))
         self.assertFalse(self.db.exists())
 
     def test_request_metrics_group_paths_and_exclude_request_values(self):

@@ -1,6 +1,8 @@
 """Read repository trees and reachable commit history for project collaborators."""
 
 import gzip
+import io
+from itertools import islice
 import json
 import re
 import os
@@ -16,6 +18,7 @@ from . import git_repos, project_cache, projects
 
 PAGE_SIZE = 25
 PREVIEW_BYTES = 128 * 1024
+RANGE_LINES = 2000
 BLAME_LINES = 500
 BLAME_BYTES = 512 * 1024
 HISTORY_FIELD_BYTES = 512 * 1024
@@ -291,17 +294,22 @@ def path_history(repo, revision, path, offset):
     return page
 
 
-def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None, blame=False):
+def read(db, account, project_id, *, branch, path="", commit=None, offset=0, line=None, blame=False,
+         history=True, start=None, end=None):
     project = projects.scope(db, account, project_id)
     refs = json.loads(project["refs"])
     if not refs and not path and commit is None:
-        return {"kind": "empty", "entries": [], "history": [], "path": "", "branch": branch,
-                "head": None, "commit": None, "previous_offset": None, "next_offset": None}
+        if start is not None or end is not None:
+            raise ValueError("Choose a text file for a line range.")
+        result = {"kind": "empty", "entries": [], "path": "", "branch": branch, "head": None, "commit": None}
+        if history:
+            result.update(history=[], previous_offset=None, next_offset=None)
+        return result
     branch, head, revision = resolve_revision(refs, branch, commit)
     validate_path(path)
     with project_repository(db, project_id) as repo:
         require_reachable(repo, head, revision)
-        contents = read_path(repo, revision, path, line=line)
+        contents = read_path(repo, revision, path, line=line, start=start, end=end)
         if contents["kind"] == "directory":
             priority = ("readme.md", "readme.markdown", "readme.txt", "readme")
             candidates = {entry["name"].lower(): entry["name"] for entry in reversed(contents["entries"])
@@ -312,6 +320,9 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0, lin
                 contents["readme"] = {"path": readme, **read_path(repo, revision, readme)}
         if blame:
             contents["blame"] = read_blame(repo, revision, path, contents)
+        result = {"branch": branch, "head": head, "commit": revision, "path": path, **contents}
+        if not history:
+            return result
         if path and contents["kind"] == "file":
             fields = path_history(repo, revision, path, offset)
         else:
@@ -326,8 +337,7 @@ def read(db, account, project_id, *, branch, path="", commit=None, offset=0, lin
         visible = visible_issue_references(db, project_id, (entry["subject"] for entry in commits))
         for entry in commits:
             entry["issue_refs"] = [str(issue_id) for issue_id in sorted(visible & issue_references(entry["subject"]))]
-        return {"branch": branch, "head": head, "commit": revision, "path": path, **contents,
-                "history": commits[:PAGE_SIZE], "previous_offset": max(0, offset - PAGE_SIZE) if offset else None,
+        return {**result, "history": commits[:PAGE_SIZE], "previous_offset": max(0, offset - PAGE_SIZE) if offset else None,
                 "next_offset": offset + PAGE_SIZE if len(commits) > PAGE_SIZE else None}
 
 
@@ -370,13 +380,16 @@ def compare_branches(db, account, project_id, *, base):
     return {"base": base, "branches": branches}
 
 
-def read_path(repo, revision, path, *, line=None):
+def read_path(repo, revision, path, *, line=None, start=None, end=None):
     object_name = f"{revision}:{path}" if path else f"{revision}^{{tree}}"
     try:
         kind = repo.output("cat-file", "-t", object_name).strip()
     except subprocess.CalledProcessError:
         raise LookupError("Path unavailable at this commit.") from None
+    ranged = start is not None or end is not None
     if kind == b"tree":
+        if ranged:
+            raise ValueError("Choose a text file for a line range.")
         entries = []
         for record in repo.output("ls-tree", "-z", object_name).split(b"\x00")[:-1]:
             metadata, name = record.split(b"\t", 1)
@@ -395,6 +408,23 @@ def read_path(repo, revision, path, *, line=None):
         raise LookupError("Path unavailable at this commit.")
     size = int(repo.output("cat-file", "-s", object_name))
     result = {"kind": "file", "size": size, "text": None}
+    if ranged:
+        if size > RAW_BYTES:
+            raise ValueError("Line ranges are available for files up to 32 MiB.")
+        raw, clipped = bounded_git(repo, ["cat-file", "blob", object_name], RAW_BYTES)
+        if clipped or b"\x00" in raw:
+            raise ValueError("Choose a UTF-8 text file for a line range.")
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("Choose a UTF-8 text file for a line range.") from None
+        first = start or 1
+        total = raw.count(b"\n") + bool(raw and not raw.endswith(b"\n"))
+        last = min(end if end is not None else total, first + RANGE_LINES - 1, total)
+        selected = b"".join(islice(io.BytesIO(raw), first - 1, last)) if first <= last else b""
+        return {**result, "preview": "text", "text": selected[:PREVIEW_BYTES].decode("utf-8", "ignore"),
+                "total_lines": total, "truncated": (len(selected) > PREVIEW_BYTES
+                                                     or (total > 0 and (first > 1 or last < total)))}
     if size > PREVIEW_BYTES:
         excerpt = read_text_line(repo, object_name, line) if line else None
         if excerpt is not None:

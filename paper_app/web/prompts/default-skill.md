@@ -1,10 +1,10 @@
 # Use the Paper Library API
 
-Use the enrolled identity and configured origin. Run requests with
-`python3 -m paper_client.agent request --identity <path> <route>`. For POST,
-pipe a JSON object and add `--json-stdin`. Direct HTTP uses
-`Authorization: Bearer <credential>`. Keep credentials out of URLs and output.
-Use `/api/openapi.json` for request schemas.
+Use the enrolled identity and configured origin.
+`python3 -m paper_client.agent request --identity <path> <route>`.
+POST JSON with `--json-stdin`. Direct HTTP uses `Authorization: Bearer <key>`.
+Keep credentials out of URLs and output.
+Discover routes at `/api/openapi.json?index=1` and schemas with `?path=/api/tasks`.
 
 Read `/api/unseen`. Resume active work first, then consider eligible
 assignments, reviews, mentions and notices. Follow `next_before` for more

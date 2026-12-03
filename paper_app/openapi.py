@@ -1,6 +1,6 @@
 """Public HTTP operations for workstation-based research clients."""
 
-from . import agent_goals, client_distribution, experiments
+from . import agent_goals, client_distribution, experiments, project_browser, tasks
 from .sharing import AUDIENCES
 
 
@@ -44,17 +44,24 @@ def media(value, content_type="application/json"):
     return {"content": {content_type: {"schema": value}}}
 
 
+ERROR_RESPONSES = {
+    code: {"description": message, **media(ref("Error"))}
+    for code, message in (
+        ("400", "Invalid input"), ("401", "Sign in required"), ("403", "Access denied"),
+        ("404", "Resource unavailable"), ("409", "Conflict"), ("413", "Upload size or quota exceeded"),
+        ("415", "Unsupported media type"), ("422", "PDF text extraction failed"), ("500", "Server error"),
+        ("502", "Upstream service error"),
+    )
+}
+
+
 def operation(summary, response, *, params=(), body=None, request_type="application/json",
               response_type="application/json", description=None, security=None):
     result = {
         "summary": summary,
         "responses": {"200": {"description": "Success", **media(response, response_type)}},
     }
-    for code, message in (("400", "Invalid input"), ("401", "Sign in required"), ("403", "Access denied"),
-                          ("404", "Resource unavailable"), ("409", "Conflict"), ("413", "Upload size or quota exceeded"),
-                          ("415", "Unsupported media type"),
-                          ("422", "PDF text extraction failed"), ("500", "Server error"), ("502", "Upstream service error")):
-        result["responses"][code] = {"description": message, **media(ref("Error"))}
+    result["responses"].update({code: {"$ref": f"#/components/responses/{code}"} for code in ERROR_RESPONSES})
     if params:
         result["parameters"] = list(params)
     if body:
@@ -162,7 +169,7 @@ ITEM_TAGS = schema("array", maxItems=20, items=schema("string", maxLength=50))
 DOCUMENT_CONTEXT = {"tags": ITEM_TAGS,"topic": schema("string", maxLength=120),
                     "research_goal_id": nullable(ID), "agent_goal_id": nullable(ID)}
 TASK_FIELDS = {"title": schema("string", maxLength=160), "description": schema("string", maxLength=10000),
-               "status": enum("open", "in_progress", "closed"),
+               "status": enum(*tasks.STATUSES),
                "due_on": nullable(schema("string", format="date")),
                "issue_url": nullable(schema("string", format="uri")), "assignee": nullable(STRING),
                "tags": ITEM_TAGS}
@@ -307,6 +314,10 @@ METRIC_HISTORY = obj({
 }, ("original", "corrections", "next_before"))
 CROSSREF = array(obj({**METADATA, "short_venue": STRING, "venue_group": STRING}))
 PATHS = {
+    "/api/openapi.json": {"get": operation("Discover API operations and request schemas", obj(),
+        params=(param("index", enum("0", "1"), description="Use 1 to list paths, methods and summaries."),
+                param("path", array(STRING), description="Repeat for exact paths or path prefixes.")),
+        security=[], description="The default response describes the full API. Path slices include referenced components.")},
     client_distribution.DOWNLOAD_ROUTE: {"get": operation("Download the installable Python agent client",
         BINARY, response_type="application/zip", security=[],
         description="Save the response as paper-client.zip and install it with Python pip.")},
@@ -335,8 +346,9 @@ PATHS = {
                 param("q", STRING, required=True), param("path", STRING), param("ignore_case", BOOLEAN)),
         security=RESEARCH_AUTH, description="Literal search. Caps: 256-byte query, 100 matches, 64 KiB of Git output.")},
     "/api/project-image": {"get": operation("Read an authenticated raster image at a repository commit",
-        None, params=(param("id", ID, required=True), param("branch", STRING),
-                      param("commit", STRING, required=True), param("path", STRING, required=True)),
+        BINARY, response_type="image/png",
+        params=(param("id", ID, required=True), param("branch", STRING),
+                param("commit", STRING, required=True), param("path", STRING, required=True)),
         security=RESEARCH_AUTH, description="PNG, JPEG, GIF or WebP within the 128 KiB preview limit.")},
     "/api/project-raw": {"get": operation("Download a file at a pinned repository commit",
         BINARY, response_type="application/octet-stream",
@@ -352,7 +364,7 @@ PATHS = {
         obj({"branch": STRING, "head": nullable(STRING), "commit": nullable(STRING), "path": STRING, "kind": enum("directory", "file", "empty"),
              "entries": array(obj({"name": STRING, "kind": enum("directory", "file", "other")})),
              "size": COUNT, "text": nullable(STRING), "preview": enum("text", "binary", "too_large"),
-             "excerpt": obj({"line": ID, "text": STRING}),
+             "excerpt": obj({"line": ID, "text": STRING}), "total_lines": COUNT, "truncated": BOOLEAN,
              "readme": obj({"path": STRING, "size": COUNT, "text": nullable(STRING),
                             "preview": enum("text", "binary", "too_large")}),
              "blame": obj({"groups": array(obj({"id": STRING, "start": ID, "author": STRING,
@@ -360,10 +372,17 @@ PATHS = {
                         "truncated": BOOLEAN, "unavailable": STRING}, ("groups", "truncated")),
              "history": array(obj({"id": STRING, "author": STRING, "date": STRING, "subject": STRING, "issue_refs": array(STRING)})),
              "previous_offset": nullable(COUNT), "next_offset": nullable(COUNT)},
-            ("branch", "head", "commit", "path", "kind", "history", "previous_offset", "next_offset")),
+            ("branch", "head", "commit", "path", "kind")),
         params=(param("id", ID, required=True), param("branch", STRING), param("path", STRING),
-                param("commit", STRING), param("offset", COUNT), param("line", ID), param("blame", BOOLEAN)), security=RESEARCH_AUTH,
-        description="Path history starts at the selected commit. Repository-wide history starts at the branch tip. Text preview is limited to UTF-8 files up to 128 KiB. Blame requires a pinned file and returns at most 500 lines. Historical commits must be reachable from the selected branch.")},
+                param("commit", STRING), param("offset", COUNT), param("line", ID), param("blame", BOOLEAN),
+                param("history", enum("0", "1"), description="Use 0 to omit history and its page cursors."),
+                param("start", ID, description="First line, inclusive. Defaults to 1 when only end is supplied."),
+                param("end", ID, description="Last line, inclusive. Defaults to end of file.")), security=RESEARCH_AUTH,
+        description="Path history starts at the selected commit. Repository-wide history starts at the branch tip. "
+                    "Text previews are limited to 128 KiB. Line ranges support UTF-8 files up to 32 MiB and return "
+                    f"up to {project_browser.RANGE_LINES} lines and 128 KiB, with LF line numbering. "
+                    "Use line ranges without line or blame. Blame requires a pinned file and returns at most 500 lines. "
+                    "Historical commits must be reachable from the selected branch.")},
     "/api/project-branches": {"get": operation("Compare project branches against a base branch",
         obj({"base": nullable(STRING), "branches": array(obj(
             {"name": STRING, "tip": STRING, "ahead": COUNT, "behind": COUNT, "common_ancestors": array(STRING)},
@@ -441,6 +460,8 @@ PATHS = {
                  "handoff": AGENT_GOAL_HANDOFF},
                 ("goal", "events", "next_before")),
         ]}, params=(param("id", ID, description="Goal ID for a detail view."), BEFORE,
+                    param("events_limit", schema("integer", minimum=0, maximum=agent_goals.PAGE_SIZE),
+                          description="Detail page size. Use 0 to skip history and keep the handoff."),
                     param("work", enum("ready", "attention"), description="Ready work for AI accounts or the requester review inbox.")),
             description="The requester and allowlisted AI accounts with access to the sources can read a goal. "
                         "The agent and agent_role fields identify the claimant and are null before a claim. "
@@ -687,7 +708,12 @@ PATHS = {
             "tasks": array(obj({key: value for key, value in
                                 {**TASK_FIELDS, "id": ID, "revision": ID, "creator": STRING}.items()
                                 if key not in ("assignee", "tags")})),
-            "mentions": array(INBOX_ITEM), "notices": array(INBOX_ITEM), "next_inbox_offset": nullable(COUNT),
+            "mentions": array(INBOX_ITEM),
+            "notices": array({"oneOf": [INBOX_ITEM, {**obj(
+                {"kind": enum("task"), "id": ID, "version": STRING, "title": STRING, "url": STRING},
+                ("kind", "id", "version", "title", "url")), "additionalProperties": False}],
+                "description": "Task notices use a compact shape when the task appears in tasks."}),
+            "next_inbox_offset": nullable(COUNT),
             "goals": array(obj({"id": ID, "status": enum("assigned", "in_progress"),
                                 "updated": COUNT, "actions": array(STRING)}, ("id", "status", "updated", "actions"))),
             "next_before": nullable(ID),
@@ -702,7 +728,10 @@ PATHS = {
             obj({"tasks": array(obj({**TASK_FIELDS, "id": ID, "revision": ID, "owner_id": ID,
                                      "assignee_id": nullable(ID), "creator": STRING, "can_manage": BOOLEAN, "tag_keys": array(STRING)},
                                     ("id", "revision", "title", "status")))}, ("tasks",)),
-            params=(param("q", schema("string", maxLength=160)), param("tag", STRING))),
+            params=(param("id", ID, description="Exact visible task ID. Returns 404 if unavailable or filtered out."),
+                    param("q", schema("string", maxLength=160), description="Search text or task number, e.g. #83."),
+                    param("tag", STRING), param("status", array(enum(*tasks.STATUSES)), description="Repeat to match any listed status."),
+                    param("fields", enum("summary"), description="Return id, revision, title, status, assignee, creator, due_on and tags."))),
         "post": operation("Create, update, or delete a task", acknowledgement("id", id=ID),
             body=obj({**TASK_FIELDS, "id": ID, "revision": ID, "action": enum("delete")}),
             description="Creation requires title. Updates require id and revision. Assignees can update status. "
@@ -937,20 +966,68 @@ PATHS = {
 }
 
 
+for image_type in ("image/jpeg", "image/gif", "image/webp"):
+    PATHS["/api/project-image"]["get"]["responses"]["200"]["content"][image_type] = {"schema": BINARY}
+
 PATHS["/api/project-raw"]["get"]["responses"]["200"]["content"]["text/plain"] = {"schema": STRING}
 
 
-def document(port, public_url=None):
-    return {
+def index():
+    return {"paths": [
+        {"path": path, "methods": {method.upper(): operation["summary"] for method, operation in operations.items()}}
+        for path, operations in sorted(PATHS.items())
+    ]}
+
+
+def references(value):
+    if isinstance(value, dict):
+        if "$ref" in value:
+            yield value["$ref"]
+        for child in value.values():
+            yield from references(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from references(child)
+
+
+def document(port, public_url=None, *, paths=()):
+    spec = {
         "openapi": "3.1.0",
         "info": {"title": "Paper Library API", "version": "1.0.0",
                  "description": "Shared HTTP interface for Local AI and Cloud AI workstation clients."},
         "servers": [{"url": public_url or f"http://127.0.0.1:{port}"}],
         "security": [{"ApplicationKey": []}],
         "paths": PATHS,
-        "components": {"schemas": SCHEMAS, "securitySchemes": {
+        "components": {"schemas": SCHEMAS, "responses": ERROR_RESPONSES, "securitySchemes": {
             "ApplicationKey": {"type": "http", "scheme": "bearer",
                                "description": "Library application key or short-lived AI access token."},
             "BrowserSession": {"type": "apiKey", "in": "cookie", "name": "paper_session"},
         }},
     }
+    if not paths:
+        return spec
+
+    selected = {}
+    for query in paths:
+        matches = {query: PATHS[query]} if query in PATHS else {
+            path: operations for path, operations in PATHS.items() if query.startswith("/api/") and path.startswith(query)
+        }
+        if not matches:
+            raise LookupError(query)
+        selected.update(matches)
+
+    all_components = spec["components"]
+    components = {}
+    pending = list(references(selected))
+    security = [spec["security"]]
+    security.extend(operation.get("security", []) for operations in selected.values()
+                    for operation in operations.values())
+    pending.extend(f"#/components/securitySchemes/{scheme}" for requirements in security
+                   for requirement in requirements for scheme in requirement)
+    while pending:
+        _, _, section, name = pending.pop().split("/")
+        entries = components.setdefault(section, {})
+        if name not in entries:
+            entries[name] = all_components[section][name]
+            pending.extend(references(entries[name]))
+    return {**spec, "paths": selected, "components": components}

@@ -21,14 +21,26 @@ CREATE INDEX IF NOT EXISTS tasks_owner ON tasks(owner_id);
 CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_id);
 """
 STATUSES = ("open", "in_progress", "closed")
+SUMMARY_FIELDS = ("id", "revision", "title", "status", "assignee", "creator", "due_on", "tags")
 
 
-def read(db, account, *, actionable=False, query=None, tag=None):
+def read(db, account, *, actionable=False, query=None, tag=None, task_id=None, statuses=(), fields=None):
+    if any(status not in STATUSES for status in statuses):
+        raise ValueError("Choose a valid task status.")
+    if fields not in (None, "summary"):
+        raise ValueError("Use fields=summary for compact tasks.")
     owner = sharing.owner_sql("t.owner_id")
     scope = ("t.status<>'closed' AND (t.assignee_id=:viewer OR (t.assignee_id IS NULL AND t.owner_id=:viewer))"
              if actionable else f"{owner} OR t.assignee_id=:viewer")
     params = sharing.viewer_params(account)
     filters = [f"({scope})", "t.deleted_at IS NULL"]
+    if task_id is not None:
+        params["task_id"] = task_id
+        filters.append("t.id=:task_id")
+    if statuses:
+        status_params = {f"status_{index}": status for index, status in enumerate(dict.fromkeys(statuses))}
+        params.update(status_params)
+        filters.append("t.status IN (" + ", ".join(f":{key}" for key in status_params) + ")")
     if query:
         query = query.strip()
         if len(query) > 160 or "\x00" in query:
@@ -49,8 +61,12 @@ def read(db, account, *, actionable=False, query=None, tag=None):
         ORDER BY CASE WHEN t.status='closed' THEN 1 ELSE 0 END,
                  CASE WHEN t.due_on IS NULL THEN 1 ELSE 0 END, t.due_on, t.id DESC
     """, params)]
+    if task_id is not None and not items:
+        raise sharing.AccessDenied
     if not actionable:
         tags.attach(db, "task", items, include_keys=True)
+    if fields == "summary":
+        items = [{field: item[field] for field in SUMMARY_FIELDS} for item in items]
     return {"tasks": items}
 
 
