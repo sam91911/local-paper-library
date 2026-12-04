@@ -1,6 +1,5 @@
 "use strict";
 
-const element = id => document.getElementById(id);
 const status = element("agent-goal-status");
 const createForm = element("set-agent-goal");
 const directionForm = element("agent-goal-direction");
@@ -46,14 +45,6 @@ agentSearch.addEventListener("keydown", event => {
   event.preventDefault();
   addSearchedAgent();
 });
-
-function add(parent, tag, value, className) {
-  const node = document.createElement(tag);
-  if (value !== undefined) node.textContent = value;
-  if (className) node.className = className;
-  parent.append(node);
-  return node;
-}
 
 function goalStatus(goal) {
   let state = goal.status === "assigned" ? "Ready" : labels[goal.status];

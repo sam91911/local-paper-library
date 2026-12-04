@@ -150,7 +150,6 @@ function convert(row, rules) {
   };
 }
 
-const element = id => document.getElementById(id);
 const group = element("group");
 const paper = element("paper");
 const conditions = element("conditions");
@@ -211,14 +210,6 @@ element("reset-units").addEventListener("click", () => {
   unitRules.value = defaultRules;
   applyRules();
 });
-
-function add(parent, tag, text, className) {
-  const child = document.createElement(tag);
-  if (className) child.className = className;
-  if (text !== undefined) child.textContent = text;
-  parent.append(child);
-  return child;
-}
 
 function render() {
   const chart = element("chart");

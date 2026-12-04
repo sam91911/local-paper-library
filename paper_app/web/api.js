@@ -1,5 +1,17 @@
 "use strict";
 
+function element(id) {
+  return document.getElementById(id);
+}
+
+function add(parent, tag, text, className) {
+  const child = document.createElement(tag);
+  if (className) child.className = className;
+  if (text !== undefined) child.textContent = text;
+  parent.append(child);
+  return child;
+}
+
 const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 let responseTimeZone = browserTimeZone;
 

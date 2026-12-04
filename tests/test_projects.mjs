@@ -5,6 +5,8 @@ import vm from "node:vm";
 
 const cloneSource = readFileSync(new URL("../paper_app/web/api.js", import.meta.url), "utf8");
 const source = readFileSync(new URL("../paper_app/web/projects.js", import.meta.url), "utf8");
+// Shared DOM helpers (element, add) that api.js defines for every page.
+const domHelpers = cloneSource.slice(cloneSource.indexOf("function element("), cloneSource.indexOf("const browserTimeZone"));
 
 test("project edits preserve a conflicted draft and distinguish saving from refresh", async () => {
   const controls = new Map();
@@ -79,7 +81,7 @@ test("project edits preserve a conflicted draft and distinguish saving from refr
   const recover = control("project-recover-settings");
   edit.contains = node => [save, recover, ...Object.values(edit.elements)].includes(node);
   recover.focus = () => { document.activeElement = recover; };
-  vm.runInNewContext(source, {document, window, api, location, URLSearchParams});
+  vm.runInNewContext(domHelpers + source, {document, window, api, location, URLSearchParams});
   const settle = () => new Promise(setImmediate);
   const submit = () => edit.listeners.submit({preventDefault() {}, currentTarget: edit});
   const status = control("project-status");
@@ -770,7 +772,7 @@ test("README targets resolve against the displayed directory and pinned commit",
 });
 
 test("repository line links focus and scroll the exact source line", () => {
-  const render = source.slice(source.indexOf("function renderLinePreview"), source.indexOf('byId("project-search")'));
+  const render = source.slice(source.indexOf("function renderLinePreview"), source.indexOf('element("project-search")'));
   const preview = {children: [], replaceChildren() { this.children = []; }};
   let focused, scrolled;
   function add(parent, tag, text) {

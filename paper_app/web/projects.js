@@ -1,32 +1,24 @@
 "use strict";
 
-const byId = id => document.getElementById(id);
-const status = byId("project-status");
-const picker = byId("project-picker").elements.project;
-const edit = byId("project-edit");
+const status = element("project-status");
+const picker = element("project-picker").elements.project;
+const edit = element("project-edit");
 const saveProject = edit.querySelector("button");
-const recoverSettings = byId("project-recover-settings");
-const link = byId("project-link");
-const tokenForm = byId("git-token-form");
-const branchPicker = byId("project-browser-branch");
-const branchBase = byId("project-branch-base");
-const browserStatus = byId("project-browser-status");
-const cloneStatus = byId("project-clone-status");
-const permalinkStatus = byId("project-permalink-status");
-const previousCommits = byId("project-history-previous");
-const nextCommits = byId("project-history-next");
+const recoverSettings = element("project-recover-settings");
+const link = element("project-link");
+const tokenForm = element("git-token-form");
+const branchPicker = element("project-browser-branch");
+const branchBase = element("project-branch-base");
+const browserStatus = element("project-browser-status");
+const cloneStatus = element("project-clone-status");
+const permalinkStatus = element("project-permalink-status");
+const previousCommits = element("project-history-previous");
+const nextCommits = element("project-history-next");
 let browserRequest = 0, browserResult, browserView = "files";
 let searchRequest = 0;
 let account, projects = [], experiments = [], current, busy;
 let recoveringSettings = false;
 let pendingProjectHistory = false;
-
-function add(parent, tag, text) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  parent.append(node);
-  return node;
-}
 
 async function run(action) {
   if (busy) return;
@@ -46,9 +38,9 @@ async function run(action) {
 }
 
 function submit(id, action) {
-  byId(id).addEventListener("submit", event => {
+  element(id).addEventListener("submit", event => {
     event.preventDefault();
-    run(() => action(event.currentTarget || byId(id)));
+    run(() => action(event.currentTarget || element(id)));
   });
 }
 
@@ -66,26 +58,26 @@ function showProject(project, {preserveEditsAgainst} = {}) {
   recoverSettings.setAttribute("aria-disabled", "false");
   ++browserRequest;
   browserResult = undefined;
-  byId("project-detail").hidden = !project;
-  byId("project-repository-controls").hidden = !project;
-  const settings = byId("project-settings-menu");
+  element("project-detail").hidden = !project;
+  element("project-repository-controls").hidden = !project;
+  const settings = element("project-settings-menu");
   settings.hidden = !project;
   if (!preserveEditsAgainst) settings.open = false;
-  byId("project-empty").hidden = Boolean(project);
+  element("project-empty").hidden = Boolean(project);
   picker.value = project?.id || "";
   if (!project) return;
-  byId("project-title").textContent = `${project.title} · #${project.id}`;
-  byId("project-description").textContent = project.description;
-  byId("project-issues-link").href = `/project-issues?project_id=${project.id}`;
-  byId("project-logs-link").href = `/logs?project_id=${project.id}`;
-  byId("project-physical-experiments").href = `/physical-experiments?project=${project.id}`;
-  const deletion = byId("project-delete-settings");
+  element("project-title").textContent = `${project.title} · #${project.id}`;
+  element("project-description").textContent = project.description;
+  element("project-issues-link").href = `/project-issues?project_id=${project.id}`;
+  element("project-logs-link").href = `/logs?project_id=${project.id}`;
+  element("project-physical-experiments").href = `/physical-experiments?project=${project.id}`;
+  const deletion = element("project-delete-settings");
   deletion.hidden = project.access !== "owner";
   deletion.open = false;
-  byId("project-clone-url").value = location.origin + project.git_path;
-  byId("project-ssh-clone-url").value = project.git_ssh_url || "";
-  byId("project-ssh-clone").hidden = !project.git_ssh_url;
-  byId("project-ssh-unavailable").hidden = Boolean(project.git_ssh_url);
+  element("project-clone-url").value = location.origin + project.git_path;
+  element("project-ssh-clone-url").value = project.git_ssh_url || "";
+  element("project-ssh-clone").hidden = !project.git_ssh_url;
+  element("project-ssh-unavailable").hidden = Boolean(project.git_ssh_url);
   tokenForm.elements.kind.value = "projects";
   tokenForm.elements.resource_id.value = project.id;
   edit.hidden = project.access === "read";
@@ -97,8 +89,8 @@ function showProject(project, {preserveEditsAgainst} = {}) {
     !project.experiments.some(item => item.id === experiment.id));
   options(link.elements.experiment, owned, "Choose an experiment");
   link.hidden = edit.hidden || !owned.length || !project.default_branch;
-  byId("project-collaborators").hidden = !project.members;
-  const members = byId("project-members");
+  element("project-collaborators").hidden = !project.members;
+  const members = element("project-members");
   members.replaceChildren();
   for (const member of project.members || []) add(members, "li", `${member.username} · ${member.access}`);
   const branches = Object.keys(project.branches).sort((left, right) =>
@@ -107,8 +99,8 @@ function showProject(project, {preserveEditsAgainst} = {}) {
   options(branchPicker, branchOptions);
   options(branchBase, branchOptions);
   branchPicker.disabled = branchBase.disabled = !project.default_branch;
-  const mergePanel = byId("project-merge-panel");
-  const mergeForm = byId("project-merge");
+  const mergePanel = element("project-merge-panel");
+  const mergeForm = element("project-merge");
   mergePanel.hidden = project.access === "read" || branchOptions.length < 2;
   if (!mergePanel.hidden) {
     const {source_branch, target_branch, username, comment} = mergeForm.elements;
@@ -122,7 +114,7 @@ function showProject(project, {preserveEditsAgainst} = {}) {
     if (!sameProject) {
       username.value = comment.value = "";
       mergePanel.open = false;
-      byId("project-merge-status").replaceChildren();
+      element("project-merge-status").replaceChildren();
     }
     mergeForm.dataset.project = project.id;
   }
@@ -157,14 +149,14 @@ function browserButton(parent, text, action) {
 function setBrowserView(view) {
   browserView = view;
   const files = view === "files" || view === "blame";
-  byId("project-code-view").setAttribute("aria-pressed", String(files));
-  byId("project-history-view").setAttribute("aria-pressed", String(view === "commits"));
-  byId("project-branches-view").setAttribute("aria-pressed", String(view === "branches"));
-  byId("project-file-view").hidden = !files;
-  byId("project-history-panel").hidden = view !== "commits";
-  byId("project-branch-panel").hidden = view !== "branches";
-  byId("project-diff-panel").hidden = !["diff", "compare"].includes(view);
-  byId("project-browser-branch-label").hidden = view === "branches";
+  element("project-code-view").setAttribute("aria-pressed", String(files));
+  element("project-history-view").setAttribute("aria-pressed", String(view === "commits"));
+  element("project-branches-view").setAttribute("aria-pressed", String(view === "branches"));
+  element("project-file-view").hidden = !files;
+  element("project-history-panel").hidden = view !== "commits";
+  element("project-branch-panel").hidden = view !== "branches";
+  element("project-diff-panel").hidden = !["diff", "compare"].includes(view);
+  element("project-browser-branch-label").hidden = view === "branches";
 }
 
 function browserUrl({path = "", commit, branch, offset = 0, view = browserView, line} = {}) {
@@ -206,8 +198,8 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
   permalinkStatus.textContent = "";
   cloneStatus.textContent = "";
   ++searchRequest;
-  byId("project-search-status").textContent = "";
-  byId("project-search-results").replaceChildren();
+  element("project-search-status").textContent = "";
+  element("project-search-results").replaceChildren();
   if (!current) return;
   if (browserView === "branches") return loadBranches();
   if (["diff", "compare"].includes(browserView)) return loadDiff(commit);
@@ -219,11 +211,11 @@ async function loadBrowser({path = "", commit, offset = 0, fallbackToRoot = fals
   if (browserView === "blame") params.set("blame", "true");
   browserResult = undefined;
   browserStatus.textContent = "Loading repository…";
-  for (const id of ["project-path", "project-files", "project-history"]) byId(id).replaceChildren();
-  byId("project-preview").hidden = true;
-  byId("project-file-table").hidden = true;
-  byId("project-latest-commit").textContent = "";
-  byId("project-tip").hidden = true;
+  for (const id of ["project-path", "project-files", "project-history"]) element(id).replaceChildren();
+  element("project-preview").hidden = true;
+  element("project-file-table").hidden = true;
+  element("project-latest-commit").textContent = "";
+  element("project-tip").hidden = true;
   previousCommits.disabled = nextCommits.disabled = true;
   try {
     const result = await api(`project-browser?${params}`);
@@ -248,8 +240,8 @@ async function searchRepository(event) {
   const {branch, commit} = browserResult;
   const params = new URLSearchParams({id: current.id, branch, commit, q: form.query.value,
     path: form.path.value, ignore_case: form.ignoreCase.checked});
-  const status = byId("project-search-status");
-  const results = byId("project-search-results");
+  const status = element("project-search-status");
+  const results = element("project-search-results");
   results.replaceChildren();
   status.textContent = "Searching…";
   try {
@@ -285,12 +277,12 @@ function renderLinePreview(preview, text, hash, firstLine = 1) {
   return true;
 }
 
-byId("project-search").addEventListener("submit", searchRepository);
+element("project-search").addEventListener("submit", searchRepository);
 
 async function loadDiff(commit) {
   const request = ++browserRequest;
   browserResult = undefined;
-  const panel = byId("project-diff-panel");
+  const panel = element("project-diff-panel");
   panel.replaceChildren();
   browserStatus.textContent = "Loading changes…";
   const params = new URLSearchParams({id: current.id, branch: branchPicker.value});
@@ -329,8 +321,8 @@ function renderDiff(panel, diff) {
 async function loadBranches() {
   const request = ++browserRequest;
   browserResult = undefined;
-  const rows = byId("project-branches");
-  const table = byId("project-branch-table");
+  const rows = element("project-branches");
+  const table = element("project-branch-table");
   rows.replaceChildren();
   table.hidden = true;
   if (!current.default_branch) {
@@ -400,7 +392,7 @@ function renderBranch(rows, branch, base, maxCount) {
     ["Files", "files", "project-code-view"],
     ["Commits", "commits", "project-history-view"],
   ]) {
-    const anchor = repositoryLink(actions, label, {branch: name, view}, byId(controlId));
+    const anchor = repositoryLink(actions, label, {branch: name, view}, element(controlId));
     anchor.setAttribute("aria-label", `Browse ${label.toLowerCase()} for ${name}`);
   }
   if (name !== base && ancestors.length) {
@@ -460,13 +452,13 @@ function appendIssueReferences(parent, text, issueRefs, projectId) {
 function renderBrowser(result, commit) {
   if (result.kind === "empty") {
     browserStatus.textContent = "This repository is empty. Push your first commit to populate the project.";
-    add(byId("project-history"), "li", "No commits yet.");
+    add(element("project-history"), "li", "No commits yet.");
     return;
   }
   browserStatus.textContent = `Viewing ${result.branch} at ${result.commit.slice(0, 12)}`;
-  byId("project-tip").hidden = !commit;
-  const breadcrumb = byId("project-path");
-  const filesControl = byId("project-code-view");
+  element("project-tip").hidden = !commit;
+  const breadcrumb = element("project-path");
+  const filesControl = element("project-code-view");
   const segments = result.path ? result.path.split("/") : [];
   if (segments.length) repositoryLink(breadcrumb, current.title, {commit, view: "files"}, filesControl);
   else add(breadcrumb, "strong", current.title);
@@ -476,7 +468,7 @@ function renderBrowser(result, commit) {
     else repositoryLink(breadcrumb, segment, {path: segments.slice(0, index + 1).join("/"), commit, view: "files"}, filesControl);
   }
 
-  const revision = byId("project-latest-commit");
+  const revision = element("project-latest-commit");
   const headline = result.history.find(entry => entry.id === result.commit);
   if (headline) {
     appendIssueReferences(add(revision, "span"), headline.subject || "(no commit message)", headline.issue_refs, current.id);
@@ -485,7 +477,7 @@ function renderBrowser(result, commit) {
   const pinned = {path: result.path, commit: result.commit, branch: result.branch};
   repositoryLink(revision, result.kind === "file" ? "History" : "View commits",
     result.kind === "file" ? {...pinned, view: "commits"} : {path: result.path, commit, view: "commits"},
-    byId("project-history-view"));
+    element("project-history-view"));
   if (result.kind === "file") {
     revision.append(" · ");
     if (browserView === "blame" || browserView === "commits") {
@@ -505,7 +497,7 @@ function renderBrowser(result, commit) {
     }
     revision.append(" · ");
     const permalink = {path: result.path, commit: result.commit, branch: result.branch, view: "files"};
-    repositoryLink(revision, "Permalink", permalink, byId("project-code-view"));
+    repositoryLink(revision, "Permalink", permalink, element("project-code-view"));
     const url = location.origin + browserUrl(permalink);
     revision.append(" ");
     const request = browserRequest;
@@ -543,9 +535,9 @@ function renderBrowser(result, commit) {
       }
     });
   }
-  const files = byId("project-files");
+  const files = element("project-files");
   if (result.kind === "directory") {
-    byId("project-file-table").hidden = false;
+    element("project-file-table").hidden = false;
     if (segments.length) {
       const row = add(files, "tr");
       repositoryLink(add(row, "td"), "..", {path: segments.slice(0, -1).join("/"), commit}, filesControl);
@@ -562,9 +554,9 @@ function renderBrowser(result, commit) {
       else repositoryLink(name, entry.name, {path: [...segments, entry.name].join("/"), commit}, filesControl);
       add(row, "td", {directory: "Directory", file: "File", other: "Other"}[entry.kind]);
     }
-    if (result.readme) renderReadme(byId("project-preview"), result, filesControl);
+    if (result.readme) renderReadme(element("project-preview"), result, filesControl);
   } else {
-    const preview = byId("project-preview");
+    const preview = element("project-preview");
     preview.hidden = false;
     if (browserView === "blame") {
       renderBlame(preview, result);
@@ -605,7 +597,7 @@ function renderBlame(preview, {blame, branch}) {
 }
 
 function renderHistory(result) {
-  const history = byId("project-history");
+  const history = element("project-history");
   if (!result.history.length) add(history, "li", "No commits on this page.");
   for (const entry of result.history) {
     const row = add(history, "li");
@@ -613,7 +605,7 @@ function renderHistory(result) {
     row.append(" · ");
     repositoryLink(row, "Changes", {commit: entry.id, view: "diff"});
     row.append(" · ");
-    repositoryLink(row, "Browse files", {commit: entry.id, view: "files"}, byId("project-code-view"));
+    repositoryLink(row, "Browse files", {commit: entry.id, view: "files"}, element("project-code-view"));
     const date = new Date(entry.date);
     const byline = add(row, "p", `${entry.id.slice(0, 12)} · ${entry.author} · ${formatTimestamp(date)}`, "record-byline");
     byline.title = entry.id;
@@ -626,8 +618,8 @@ branchPicker.addEventListener("change", () => {
   const path = browserResult?.path ?? new URLSearchParams(location.search).get("path") ?? "";
   return navigateBrowser({path, view: browserView === "blame" ? "files" : browserView, fallbackToRoot: true});
 });
-byId("project-tip").addEventListener("click", () => {
-  byId("project-code-view").focus();
+element("project-tip").addEventListener("click", () => {
+  element("project-code-view").focus();
   return navigateBrowser({path: browserResult?.path, view: "files", fallbackToRoot: true});
 });
 function selectBrowserView(view) {
@@ -637,14 +629,14 @@ function selectBrowserView(view) {
   const commit = browserResult ? browserResult.pinnedCommit : params.get("commit");
   return navigateBrowser({path, commit, view});
 }
-byId("project-code-view").addEventListener("click", () => selectBrowserView("files"));
-byId("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
-byId("project-branches-view").addEventListener("click", () => selectBrowserView("branches"));
+element("project-code-view").addEventListener("click", () => selectBrowserView("files"));
+element("project-history-view").addEventListener("click", () => selectBrowserView("commits"));
+element("project-branches-view").addEventListener("click", () => selectBrowserView("branches"));
 branchBase.addEventListener("change", () => selectBrowserView("branches"));
 function pageHistory(offset) {
   if (browserResult && offset !== null) {
     const {path, pinnedCommit} = browserResult;
-    byId("project-history-panel").focus();
+    element("project-history-panel").focus();
     return navigateBrowser({path, commit: pinnedCommit, offset});
   }
 }
@@ -686,15 +678,15 @@ async function loadProjects(id = current?.id) {
 
 async function loadTokens(result) {
   const {tokens} = result || await api("git-tokens");
-  const list = byId("git-token-list");
+  const list = element("git-token-list");
   list.replaceChildren();
   for (const token of tokens) {
     const row = add(list, "li", `${token.kind}/${token.resource_id} · ${token.access} · Expires ${formatTimestamp(token.expires * 1000)}`);
     const revoke = add(row, "button", "Revoke");
     revoke.className = "secondary";
     revoke.addEventListener("click", () => run(async () => {
-      byId("git-token-secret").value = "";
-      byId("new-git-token").hidden = true;
+      element("git-token-secret").value = "";
+      element("new-git-token").hidden = true;
       await loadTokens(await api("git-tokens", {action: "revoke", id: token.id}));
       status.textContent = "Token revoked.";
     }));
@@ -705,7 +697,7 @@ submit("new-project", async form => {
   const {project} = await api("projects", {action: "create", title: form.elements.title.value,
     description: form.elements.description.value});
   form.reset();
-  byId("new-project-panel").open = false;
+  element("new-project-panel").open = false;
   await loadProjects(project.id);
   status.textContent = "Project created.";
 });
@@ -754,7 +746,7 @@ recoverSettings.addEventListener("click", async () => {
     (edit.contains(document.activeElement) || link.contains(document.activeElement));
   showProject(project, {preserveEditsAgainst: previousProject});
   if (project.access === "read") {
-    if (focusedHiddenForm) byId("project-settings-summary").focus();
+    if (focusedHiddenForm) element("project-settings-summary").focus();
     status.textContent = "This project is read-only.";
     return;
   }
@@ -768,7 +760,7 @@ submit("project-link", async form => {
   status.textContent = "Experiment branch created from main.";
 });
 submit("project-merge", async form => {
-  const feedback = byId("project-merge-status");
+  const feedback = element("project-merge-status");
   feedback.replaceChildren();
   const {source_branch, target_branch, username, comment} = form.elements;
   try {
@@ -793,9 +785,9 @@ submit("git-token-form", async form => {
   const {kind, resource_id, access, days} = form.elements;
   const result = await api("git-tokens", {action: "create", kind: kind.value,
     resource_id: Number(resource_id.value), access: access.value, days: Number(days.value)});
-  const secret = byId("git-token-secret");
+  const secret = element("git-token-secret");
   secret.value = result.token;
-  byId("new-git-token").hidden = false;
+  element("new-git-token").hidden = false;
   secret.select();
   await loadTokens(result);
   status.textContent = "Git token created.";
@@ -825,14 +817,14 @@ picker.addEventListener("change", () => {
     }
   });
 });
-byId("project-refresh").addEventListener("click", () => run(() => loadProjects()));
-byId("project-delete").addEventListener("click", () => run(async () => {
+element("project-refresh").addEventListener("click", () => run(() => loadProjects()));
+element("project-delete").addEventListener("click", () => run(async () => {
   const project = current;
   if (!project || project.access !== "owner") return;
   if (!window.confirm(`Delete “${project.title}” and its Git history? This cannot be undone.`)) return;
   await api("projects", {action: "delete", id: project.id, revision: project.revision, git_revision: project.git_revision});
-  byId("git-token-secret").value = "";
-  byId("new-git-token").hidden = true;
+  element("git-token-secret").value = "";
+  element("new-git-token").hidden = true;
   await loadProjects(null);
   await loadTokens();
   status.textContent = "Project deleted.";
@@ -852,8 +844,8 @@ function copyProjectClone(sshUrl) {
     () => request === browserRequest);
 }
 
-byId("project-copy-clone").addEventListener("click", () => copyProjectClone());
-byId("project-copy-ssh-clone").addEventListener("click", () => {
+element("project-copy-clone").addEventListener("click", () => copyProjectClone());
+element("project-copy-ssh-clone").addEventListener("click", () => {
   if (current?.git_ssh_url) return copyProjectClone(current.git_ssh_url);
 });
 
@@ -864,10 +856,10 @@ run(async () => {
     return;
   }
   ({account} = await api("account"));
-  byId("project-sign-in").hidden = Boolean(account);
+  element("project-sign-in").hidden = Boolean(account);
   if (!account) return;
   ({experiments} = await api("experiments"));
-  byId("project-workspace").hidden = false;
+  element("project-workspace").hidden = false;
   const id = Number(new URLSearchParams(location.search).get("id"));
   await loadProjects(id > 0 ? id : undefined);
   await loadTokens();

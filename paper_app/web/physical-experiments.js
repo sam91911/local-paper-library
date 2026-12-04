@@ -1,8 +1,7 @@
 "use strict";
 
-const byId = id => document.getElementById(id);
-const form = byId("physical-proposal-form");
-const status = byId("physical-proposal-status");
+const form = element("physical-proposal-form");
+const status = element("physical-proposal-status");
 const projectId = Number(new URLSearchParams(location.search).get("project")) || null;
 const labels = {
   procedure: "Procedure", equipment: "Equipment and materials", procurement: "How to obtain them",
@@ -10,13 +9,6 @@ const labels = {
   expected_data: "Expected data",
 };
 let projects = [], selected, busy = false;
-
-function add(parent, type, text) {
-  const node = document.createElement(type);
-  if (text !== undefined) node.textContent = text;
-  parent.append(node);
-  return node;
-}
 
 function editProposal(proposal) {
   selected = proposal;
@@ -57,7 +49,7 @@ async function updateExecution(proposal, action, fields = {}) {
 
 async function loadProposals(openId) {
   const {proposals} = await api("physical-proposals");
-  const list = byId("physical-proposal-list");
+  const list = element("physical-proposal-list");
   list.replaceChildren();
   const visible = proposals.filter(proposal => !projectId || proposal.project_id === projectId);
   if (!visible.length) add(list, "li", "No physical experiment proposals.");
@@ -141,26 +133,26 @@ form.addEventListener("submit", async event => {
     busy = false;
   }
 });
-byId("physical-proposal-new").addEventListener("click", () => {
+element("physical-proposal-new").addEventListener("click", () => {
   editProposal();
   form.hidden = false;
   form.elements.title.focus();
 });
-byId("physical-proposal-cancel").addEventListener("click", () => {
+element("physical-proposal-cancel").addEventListener("click", () => {
   form.hidden = true;
-  byId("physical-proposal-new").focus();
+  element("physical-proposal-new").focus();
 });
 
 async function start() {
   const {account} = await api("account");
   if (!account) {
-    byId("physical-proposal-sign-in").hidden = false;
+    element("physical-proposal-sign-in").hidden = false;
     return;
   }
   ({projects} = await api("projects"));
-  byId("physical-proposal-filter").hidden = !projectId;
+  element("physical-proposal-filter").hidden = !projectId;
   editProposal();
   await loadProposals();
-  byId("physical-proposal-workspace").hidden = false;
+  element("physical-proposal-workspace").hidden = false;
 }
 start().catch(error => { status.textContent = error.message; });
