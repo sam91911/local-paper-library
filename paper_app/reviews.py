@@ -6,7 +6,7 @@ from pathlib import Path
 
 from paper_client import pdf_text
 
-from . import accounts, library, sharing
+from . import accounts, library, sharing, webhooks
 
 REVIEW_TABLE = """
 CREATE TABLE IF NOT EXISTS {table} (
@@ -280,6 +280,7 @@ def create(db, account, data):
         " VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id",
         (account["id"], agent["id"], agent["role"], kind, target_id, position, int(post), end_page, int(whole_pdf), source_format),
     ).fetchone()[0]
+    webhooks.enqueue(db, agent["id"], "review_requested", "review", review_id)
     return read(db, account, review_id=review_id)
 
 

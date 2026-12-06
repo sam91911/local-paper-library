@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import database as storage
 from . import git_repos, git_tokens, mentions, project_browser, project_cache, projects, supervisor, tags
 from . import passkeys
-from . import agent_schedules, compute_tasks
+from . import agent_schedules, compute_tasks, webhooks
 from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
 from .pdf import import_pdf, spreadsheet_text
 
@@ -69,6 +69,7 @@ ASSETS = {
     "/assets/workspace-nav.js": ("workspace-nav.js", "text/javascript; charset=utf-8"),
     "/assets/api.js": ("api.js", "text/javascript; charset=utf-8"),
     "/assets/human-keys.js": ("human-keys.js", "text/javascript; charset=utf-8"),
+    "/assets/webhooks.js": ("webhooks.js", "text/javascript; charset=utf-8"),
     "/assets/passkeys.js": ("passkeys.js", "text/javascript; charset=utf-8"),
     "/assets/documents.js": ("documents.js", "text/javascript; charset=utf-8"),
     "/assets/boot.js": ("boot.js", "text/javascript; charset=utf-8"),
@@ -397,6 +398,15 @@ class Handler(BaseHTTPRequestHandler):
             self.read_human_invitations()
         elif route == "/api/ai/invitations":
             self.read_ai_invitations(url)
+        elif route == "/api/webhooks":
+            try:
+                with library.connect(self.server.database) as db:
+                    data = webhooks.read(db, self.require_account(db))
+                self.send_json(200, data)
+            except accounts.SignInRequired:
+                self.send_json(401, {"error": "Sign in to continue."})
+            except storage.ERRORS:
+                self.send_json(500, {"error": "Could not read notification webhooks."})
         elif route == "/api/unseen":
             self.read_unseen(url)
         elif route == "/api/agent-goals":
@@ -1303,6 +1313,8 @@ class Handler(BaseHTTPRequestHandler):
             return activity.write_log(db, self.require_account(db), data)
         if self.path == "/api/project-issues":
             return activity.write_issue(db, self.require_account(db), data)
+        if self.path == "/api/webhooks":
+            return webhooks.update(db, self.require_account(db), data)
         if self.path == "/api/inbox":
             return mentions.set_seen(db, self.require_account(db), data)
         if self.path == "/api/tasks":
@@ -1382,6 +1394,9 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
         stop = Event()
         worker = Thread(target=metadata_sync.run, args=(database, stop), daemon=True)
         worker.start()
+        webhook_worker = Thread(target=webhooks.run, args=(
+            database, external_url or f"http://127.0.0.1:{server.server_port}", stop), daemon=True)
+        webhook_worker.start()
         if external_url:
             print(f"Public Paper Library at {external_url}/ via reverse proxy.", flush=True)
         print(f"Paper library at http://127.0.0.1:{server.server_port}/", flush=True)
@@ -1408,6 +1423,7 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
             stop.set()
     if worker_fds:
         worker.join()
+        webhook_worker.join(timeout=5)
 
 
 def main():

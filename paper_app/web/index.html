@@ -407,6 +407,16 @@
       <button data-save-key disabled>Save sign-in key</button>
     </form>
   </details>
+  <details id="webhook-panel" name="account-panel" hidden>
+    <summary>Notification webhooks</summary>
+    <ul id="webhook-list" class="experiment-records"></ul>
+    <form id="webhook-add" autocomplete="off">
+      <label>Webhook URL <input name="url" type="password" required maxlength="2048" placeholder="https://" spellcheck="false"></label>
+      <fieldset id="webhook-events"><legend>Events</legend></fieldset>
+      <button>Add webhook</button>
+    </form>
+    <p id="webhook-status" role="status"></p>
+  </details>
   <details id="human-invitation-panel" name="account-panel" hidden>
     <summary>Invite a friend</summary>
     <form id="create-human-invitation" class="account-actions">
@@ -757,6 +767,7 @@
 <script src="/assets/library.js"></script>
 <script src="/assets/human-keys.js"></script>
 <script src="/assets/passkeys.js"></script>
+<script src="/assets/webhooks.js"></script>
 <script src="/assets/documents.js"></script>
 <script src="/assets/findings.js"></script>
 <script src="/assets/goals.js"></script>

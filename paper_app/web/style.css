@@ -1138,3 +1138,13 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
 .project-diff-add { background: var(--diff-add); color: var(--diff-add-ink); }
 .project-diff-remove { background: var(--diff-remove); color: var(--diff-remove-ink); }
 #project-diff-panel details { margin-block: .75rem; }
+
+#webhook-list { list-style: none; padding-inline-start: 0; }
+#webhook-panel fieldset {
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  margin: 0 0 .65rem;
+  min-inline-size: 0;
+  padding: .45rem .65rem;
+}
+#webhook-panel h3 { margin-block-start: 0; }

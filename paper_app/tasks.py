@@ -3,7 +3,7 @@
 import re
 from datetime import date
 
-from . import accounts, findings, sharing, tags
+from . import accounts, findings, sharing, tags, webhooks
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -77,6 +77,7 @@ def update(db, account, data):
     if status not in STATUSES:
         raise ValueError("Choose a task status.")
 
+    existing = None
     deleting = data.get("action") == "delete"
     if deleting:
         task_id = findings.positive_id(task_id)
@@ -145,6 +146,10 @@ def update(db, account, data):
             WHERE id=? AND revision=? AND deleted_at IS NULL
         """, (*values, task_id, revision)).rowcount:
             raise sharing.EditConflict("This task changed. Reload it before saving.")
+    if status != "closed" and assignee_id != viewer and (
+        existing is None or assignee_id != existing["assignee_id"] or existing["status"] == "closed"
+    ):
+        webhooks.enqueue(db, assignee_id, "task_assigned", "task", task_id)
     if "tags" in data:
         tags.save(db, "task", task_id, data["tags"])
     return {"id": task_id}
