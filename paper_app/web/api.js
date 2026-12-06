@@ -78,6 +78,23 @@ function addChip(parent, label, status = label) {
   return chip;
 }
 
+// Follow a cursor-paged list until `limit` items pass `keep` or the pages run out.
+// fetchPage(cursor) resolves to {items, next}; next is null on the last page.
+async function collectPages(fetchPage, keep, limit, maxPages = 20) {
+  const found = [];
+  let cursor = null;
+  for (let page = 0; page < maxPages; page++) {
+    const {items, next} = await fetchPage(cursor);
+    for (const item of items) {
+      if (keep(item)) found.push(item);
+      if (found.length >= limit) return {items: found, complete: false};
+    }
+    if (next === null || next === undefined) return {items: found, complete: true};
+    cursor = next;
+  }
+  return {items: found, complete: false};
+}
+
 // Empty-state primitive: one sentence and an optional primary action.
 function addEmptyState(parent, text, action) {
   const box = add(parent, parent.tagName === "UL" || parent.tagName === "OL" ? "li" : "div", undefined, "empty-state");

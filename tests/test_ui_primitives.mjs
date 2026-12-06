@@ -85,3 +85,38 @@ test('empty states in lists use a list item and wire the action', () => {
   const link = sandbox.addEmptyState(node('div'), 'None.', {label: 'Open', href: '/x'}).children[1];
   assert.equal(link.href, '/x');
 });
+
+test('collectPages finds an active goal past a page of terminal history', async () => {
+  const {sandbox} = context();
+  const pages = {
+    null: {items: Array.from({length: 50}, (_, index) => ({id: 60 - index, status: 'completed'})), next: 11},
+    11: {items: [{id: 10, status: 'assigned'}], next: null},
+  };
+  const cursors = [];
+  const result = await sandbox.collectPages(async cursor => { cursors.push(cursor); return pages[cursor]; },
+    goal => goal.status !== 'completed', 5);
+  assert.deepEqual(cursors, [null, 11]);
+  assert.deepEqual(Array.from(result.items, goal => goal.id), [10]);
+  assert.equal(result.complete, true);
+});
+
+test('collectPages stops once enough items match', async () => {
+  const {sandbox} = context();
+  let calls = 0;
+  const result = await sandbox.collectPages(async () => {
+    calls++;
+    return {items: [{id: 1}, {id: 2}, {id: 3}], next: 'more'};
+  }, () => true, 2);
+  assert.equal(calls, 1);
+  assert.deepEqual(Array.from(result.items, item => item.id), [1, 2]);
+  assert.equal(result.complete, false);
+});
+
+test('chips wrap long labels and darken tone text for contrast', () => {
+  const css = readFileSync(new URL('../paper_app/web/style.css', import.meta.url), 'utf8');
+  const chip = css.match(/\n\.chip \{([^}]*)\}/)[1];
+  assert.doesNotMatch(chip, /white-space:\s*nowrap/);
+  assert.match(chip, /overflow-wrap:\s*anywhere/);
+  assert.match(chip, /max-width:\s*100%/);
+  assert.match(chip, /color:\s*color-mix\(in srgb, var\(--chip\) 75%, var\(--ink\)\)/);
+});

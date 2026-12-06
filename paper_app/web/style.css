@@ -1172,7 +1172,8 @@ a.button.secondary { border: 1px solid var(--field-line); background: var(--surf
   gap: .6rem .85rem;
   margin: 0 0 1rem;
 }
-.toolbar > label { flex: 0 1 12rem; }
+.toolbar > label { flex: 0 1 12rem; min-width: 0; }
+.toolbar select { max-width: 100%; }
 .toolbar > label.toolbar-search { flex: 1 1 16rem; }
 .toolbar button { margin: 0; }
 
@@ -1193,6 +1194,7 @@ a.button.secondary { border: 1px solid var(--field-line); background: var(--surf
 .list-row-title a { color: var(--ink); text-decoration: none; }
 .list-row-title a:hover { color: var(--accent-dark); text-decoration: underline; }
 .list-row-head button { margin: 0; padding: .3rem .7rem; font-size: .8rem; }
+.list-meta > * { max-width: 100%; }
 .list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; margin: .35rem 0 0; color: var(--muted); font-size: .85rem; }
 .list-body { margin: .45rem 0 0; white-space: pre-wrap; }
 .list.compact { gap: 0; }
@@ -1208,11 +1210,14 @@ a.button.secondary { border: 1px solid var(--field-line); background: var(--surf
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--chip) 35%, transparent);
   background: color-mix(in srgb, var(--chip) 12%, transparent);
-  color: var(--chip);
+  /* Text mixes a quarter of --ink into the tone so 12px labels stay above 4.5:1 on tinted fills. */
+  color: color-mix(in srgb, var(--chip) 75%, var(--ink));
   font-size: .75rem;
   font-weight: 650;
   line-height: 1.5;
-  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .chip[data-tone="accent"] { --chip: var(--accent-dark); }
 .chip[data-tone="success"] { --chip: var(--success); }

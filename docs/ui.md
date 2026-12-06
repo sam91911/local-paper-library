@@ -74,6 +74,18 @@ pending), `success` (closed, completed, approved, merged) and `danger`
 (blocked, canceled, failed, rejected). Other labels, such as tags, stay
 neutral. In markup, set `data-tone` yourself.
 
+Chip text mixes 25% `--ink` into the tone color, which keeps 12px labels
+at 5:1 or better on the 12% tinted fill over every surface in both themes.
+Chips wrap long labels (`overflow-wrap: anywhere`, `max-width: 100%`), so a
+long tag never widens a row past a 375px viewport.
+
+## Paged lists
+
+`collectPages(fetchPage, keep, limit)` follows a cursor (`next_before`,
+`next_offset`) until `limit` items pass `keep` or the pages run out. Use it
+when a card filters a server list on the client, so filtered-out history on
+the first page cannot hide a match on a later one (Home's agent goals).
+
 ## Tabs
 
 ```html

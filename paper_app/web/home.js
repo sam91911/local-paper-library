@@ -100,10 +100,15 @@
   }
 
   async function loadGoals(list, me) {
-    const {goals} = await api("agent-goals");
-    const active = goals.filter(goal => !["completed", "canceled"].includes(goal.status) &&
-      (goal.requester === me || goal.agent === me || goal.agents?.includes(me)));
-    const shown = active.slice(0, 5);
+    // Terminal goals can fill whole pages, so keep paging until five active goals are found.
+    const {items: shown} = await collectPages(
+      async before => {
+        const {goals, next_before} = await api(`agent-goals${before ? `?before=${before}` : ""}`);
+        return {items: goals, next: next_before};
+      },
+      goal => !["completed", "canceled"].includes(goal.status) &&
+        (goal.requester === me || goal.agent === me || goal.agents?.includes(me)),
+      5);
     const details = await Promise.all(shown.map(goal =>
       api(`agent-goals?id=${goal.id}&events_limit=0`).catch(() => null)));
     shown.forEach((goal, index) => {
@@ -115,7 +120,7 @@
       const last = details[index]?.handoff?.last_submission;
       if (last?.note) add(item, "p", `Last round: ${last.note}`, "list-body");
     });
-    if (!active.length) addEmptyState(list, "No active agent goals.", {label: "Open agent goals", href: "/agent-goals"});
+    if (!shown.length) addEmptyState(list, "No active agent goals.", {label: "Open agent goals", href: "/agent-goals"});
   }
 
   async function loadRecent() {
@@ -130,13 +135,13 @@
         if (!recent.length) addEmptyState(list, "No documents yet.", {label: "Write a document", href: "/documents"});
       }),
       section("recent-logs", async list => {
+        // GET /api/logs without project_id is personal scope: only the viewer's own non-project Logs.
         const {logs} = await api("logs");
         for (const log of logs.slice(0, 6)) {
           const {meta} = row(list, log.title, `/logs?id=${log.id}`);
-          if (log.project_id) addChip(meta, `Project ${log.project_id}`);
           for (const part of [log.author, when(log.created)].filter(Boolean)) add(meta, "span", part);
         }
-        if (!logs.length) addEmptyState(list, "No Logs yet.", {label: "Open Logs", href: "/logs"});
+        if (!logs.length) addEmptyState(list, "No personal Logs yet. Project Logs are on each project page.", {label: "Open Logs", href: "/logs"});
       }),
     ]);
   }
