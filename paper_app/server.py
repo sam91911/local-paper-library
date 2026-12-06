@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import database as storage
-from . import git_repos, git_tokens, mentions, project_browser, project_cache, projects, supervisor, tags
+from . import git_repos, git_tokens, library_search, mentions, project_browser, project_cache, projects, supervisor, tags
 from . import passkeys
 from . import agent_schedules, compute_tasks
 from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
@@ -67,6 +67,7 @@ ASSETS = {
     "/assets/goals.js": ("goals.js", "text/javascript; charset=utf-8"),
     "/assets/mentions.js": ("mentions.js", "text/javascript; charset=utf-8"),
     "/assets/workspace-nav.js": ("workspace-nav.js", "text/javascript; charset=utf-8"),
+    "/assets/workspace-search.js": ("workspace-search.js", "text/javascript; charset=utf-8"),
     "/assets/api.js": ("api.js", "text/javascript; charset=utf-8"),
     "/assets/human-keys.js": ("human-keys.js", "text/javascript; charset=utf-8"),
     "/assets/passkeys.js": ("passkeys.js", "text/javascript; charset=utf-8"),
@@ -376,6 +377,8 @@ class Handler(BaseHTTPRequestHandler):
             self.google_login(url)
         elif route == "/api/health":
             self.read_health()
+        elif route == "/api/search":
+            self.read_search(url)
         elif route == "/api/openapi.json":
             params = parse_qs(url.query, keep_blank_values=True)
             index = params.get("index", ["0"])
@@ -841,6 +844,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(503, {"status": "unavailable"})
             return
         self.send_json(200, {"status": "ok"})
+
+    def read_search(self, url):
+        try:
+            query = parse_qs(url.query, keep_blank_values=True).get("q", [""])
+            if len(query) != 1:
+                raise ValueError("Use one search query.")
+            with library.connect(self.server.database) as db:
+                storage.begin(db)
+                results = library_search.read(db, self.current_account(db), query[0])
+            self.send_json(200, results)
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except storage.ERRORS as error:
+            LOG.error("Library search failed (%s)", type(error).__name__)
+            self.send_json(500, {"error": "Could not search the library."})
 
     def read_unseen(self, url):
         try:

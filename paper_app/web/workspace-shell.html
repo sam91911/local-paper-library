@@ -1,6 +1,8 @@
 <a class="skip-link" href="#workspace-content">Skip to content</a>
 <div class="workspace-bar">
   <a class="workspace-brand" href="/papers"><span class="brand-mark" aria-hidden="true"></span>Paper Library</a>
+  <button id="workspace-search-open" type="button" class="secondary workspace-search-open"
+          aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>Search library <kbd aria-hidden="true">Ctrl / ⌘ K</kbd></button>
   <button id="workspace-nav-toggle" type="button" class="secondary" aria-controls="workspace-navigation" aria-expanded="true" hidden>Hide sidebar</button>
 </div>
 <nav class="workspace-nav" id="workspace-navigation" aria-label="Library pages">
@@ -25,4 +27,15 @@
   <span class="nav-group">You</span>
   <a href="/account">Account</a>
 </nav>
+<dialog id="workspace-search" class="workspace-search" aria-labelledby="workspace-search-title">
+  <div class="workspace-search-header">
+    <h2 id="workspace-search-title">Search library</h2>
+    <button id="workspace-search-close" class="secondary" type="button">Close</button>
+  </div>
+  <label class="workspace-search-label" for="workspace-search-query">Search papers, documents, and work</label>
+  <input id="workspace-search-query" type="search" maxlength="160" autocomplete="off" autofocus>
+  <p id="workspace-search-status" role="status"></p>
+  <div id="workspace-search-results"></div>
+</dialog>
 <script src="/assets/workspace-nav.js" defer></script>
+<script src="/assets/workspace-search.js" defer></script>

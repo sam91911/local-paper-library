@@ -318,6 +318,11 @@ METRIC_HISTORY = obj({
 }, ("original", "corrections", "next_before"))
 CROSSREF = array(obj({**METADATA, "short_venue": STRING, "venue_group": STRING}))
 PATHS = {
+    "/api/search": {"get": operation("Search visible library records",
+        obj({"results": array(obj({"kind": enum("paper", "document", "task", "log", "goal", "issue"),
+                                   "title": STRING, "snippet": STRING, "url": STRING},
+                                  ("kind", "title", "snippet", "url")))}, ("results",)),
+        params=(param("q", schema("string", maxLength=160)),), security=RESEARCH_AUTH)},
     "/api/openapi.json": {"get": operation("Discover API operations and request schemas", obj(),
         params=(param("index", enum("0", "1"), description="Use 1 to list paths, methods and summaries."),
                 param("path", array(STRING), description="Repeat for exact paths or path prefixes.")),
