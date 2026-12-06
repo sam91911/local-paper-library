@@ -112,6 +112,30 @@ test('collectPages stops once enough items match', async () => {
   assert.equal(result.complete, false);
 });
 
+test('collectPages reports a capped scan with no matches as incomplete', async () => {
+  const {sandbox} = context();
+  let calls = 0;
+  const result = await sandbox.collectPages(async () => {
+    calls++;
+    return {items: [{id: calls, status: 'completed'}], next: calls + 1};
+  }, goal => goal.status !== 'completed', 5, 3);
+  assert.equal(calls, 3);
+  assert.equal(result.items.length, 0);
+  assert.equal(result.complete, false);
+});
+
+test('goalTitle falls back for masked goals without breaking other rows', () => {
+  const {sandbox} = context();
+  const goals = [
+    {id: 3, status: 'assigned', objective: 'Build a robot hand\nDetails follow'},
+    {id: 2, status: 'assigned', source_unavailable: true},
+    {id: 1, status: 'in_progress', objective: 'x'.repeat(300)},
+  ];
+  const titles = goals.map(goal => sandbox.goalTitle(goal));
+  assert.deepEqual(titles.slice(0, 2), ['#3 Build a robot hand', 'Goal #2 · Source unavailable']);
+  assert.equal(titles[2], `#1 ${'x'.repeat(140)}`);
+});
+
 test('chips wrap long labels and darken tone text for contrast', () => {
   const css = readFileSync(new URL('../paper_app/web/style.css', import.meta.url), 'utf8');
   const chip = css.match(/\n\.chip \{([^}]*)\}/)[1];

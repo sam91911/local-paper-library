@@ -218,6 +218,23 @@ class AgentGoalTests(unittest.TestCase):
         self.api(path, user="worker", expected=404)
         self.assertTrue(self.api(path)["goal"]["source_unavailable"])
 
+    def test_active_filter_skips_terminal_goals_and_keeps_masked_ones(self):
+        active = self.api(data=self.assignment())["goal"]
+        canceled = self.api(data=self.assignment())["goal"]
+        self.action(canceled, "cancel", user="owner")
+        skill = self.api("/api/skills", data={"title": "Masked procedure", "markdown": "Steps.",
+                                             "recipients": ["worker"]})["skill"]
+        masked = self.api(data=self.assignment(required_skill_ids=[skill["id"]]))["goal"]
+        self.api("/api/skills", data={"action": "archive", "id": skill["id"], "revision": skill["revision"]})
+        goals = self.api(f"{ROUTE}?work=active")["goals"]
+        self.assertEqual([goal["id"] for goal in goals], [masked["id"], active["id"]])
+        self.assertTrue(goals[0]["source_unavailable"])
+        self.assertNotIn("objective", goals[0])
+        self.assertEqual([goal["id"] for goal in self.api(f"{ROUTE}?work=active", user="worker")["goals"]],
+                         [active["id"]])
+        self.api(f"{ROUTE}?work=active&id={active['id']}", expected=400)
+        self.api(f"{ROUTE}?work=done", expected=400)
+
     def action(self, goal, action, *, user="worker", expected=200, **extra):
         return self.api(user=user, expected=expected, data={
             "id": goal["id"], "revision": goal["revision"], "action": action, "request_id": uuid4().hex, **extra,

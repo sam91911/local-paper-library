@@ -78,6 +78,13 @@ function addChip(parent, label, status = label) {
   return chip;
 }
 
+// One-line goal title. Requesters get a masked summary without objective when a source is
+// unavailable (agent_goals.summary), so fall back to the goal number instead of failing the row.
+function goalTitle(goal, length = 140) {
+  if (goal.source_unavailable || typeof goal.objective !== "string") return `Goal #${goal.id} · Source unavailable`;
+  return `#${goal.id} ${goal.objective.split("\n")[0].slice(0, length)}`;
+}
+
 // Follow a cursor-paged list until `limit` items pass `keep` or the pages run out.
 // fetchPage(cursor) resolves to {items, next}; next is null on the last page.
 async function collectPages(fetchPage, keep, limit, maxPages = 20) {

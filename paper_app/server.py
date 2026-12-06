@@ -903,13 +903,13 @@ class Handler(BaseHTTPRequestHandler):
                         or int(value) > agent_goals.PAGE_SIZE):
                     raise ValueError(f"Use events_limit=0 through {agent_goals.PAGE_SIZE} on a goal detail.")
                 events_limit = int(value)
-            if work is not None and (goal_id is not None or work not in (["ready"], ["attention"])):
-                raise ValueError("Use work=ready or work=attention on the goal list.")
+            if work is not None and (goal_id is not None or work not in (["ready"], ["attention"], ["active"])):
+                raise ValueError("Use work=ready, work=attention or work=active on the goal list.")
             with library.connect(self.server.database) as db:
                 storage.begin(db)
                 result = agent_goals.read(db, self.require_account(db), goal_id=goal_id, before=before,
                                           ready_only=work == ["ready"], attention_only=work == ["attention"],
-                                          events_limit=events_limit)
+                                          active_only=work == ["active"], events_limit=events_limit)
             self.send_json(200, result)
         except accounts.SignInRequired:
             self.send_json(401, {"error": "Sign in to continue."})

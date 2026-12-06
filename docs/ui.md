@@ -84,7 +84,15 @@ long tag never widens a row past a 375px viewport.
 `collectPages(fetchPage, keep, limit)` follows a cursor (`next_before`,
 `next_offset`) until `limit` items pass `keep` or the pages run out. Use it
 when a card filters a server list on the client, so filtered-out history on
-the first page cannot hide a match on a later one (Home's agent goals).
+the first page cannot hide a match on a later one. It stops after 20 pages
+and returns `complete: false`; a card that found nothing in an incomplete scan
+must not claim the list is empty. Prefer a server-side filter when one exists:
+Home's agent goals card reads `GET /api/agent-goals?work=active`, which skips
+completed and canceled goals before pagination.
+
+`goalTitle(goal)` gives a one-line goal title. Requesters receive goals whose
+sources are unavailable without `objective`, so it falls back to
+"Goal #N · Source unavailable" and the other rows keep rendering.
 
 ## Tabs
 

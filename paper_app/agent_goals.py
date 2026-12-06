@@ -150,7 +150,7 @@ def check_references(db, participants, items):
     return resolved
 
 
-def scoped_rows(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False):
+def scoped_rows(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False, active_only=False):
     owner = account["role"] in HUMAN_ROLES
     condition = ("g.requester_id=?" if owner else
                  "EXISTS (SELECT 1 FROM agent_goal_readers w WHERE w.goal_id=g.id AND w.agent_id=? AND w.agent_role=?)")
@@ -167,6 +167,8 @@ def scoped_rows(db, account, *, goal_id=None, before=None, ready_only=False, att
         parameters += (account["id"],)
     if attention_only:
         condition += " AND (g.attention<>'' OR g.status='submitted')"
+    if active_only:
+        condition += " AND g.status NOT IN ('completed','canceled')"
     return db.execute(
         f"""SELECT g.*, h.username AS requester, a.username AS agent,
             {accounts.ROLE_SQL.format(alias='h')} AS requester_role,
@@ -302,14 +304,16 @@ def pause_context(db, participants, goal):
     return context
 
 
-def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False, events_limit=None):
+def read(db, account, *, goal_id=None, before=None, ready_only=False, attention_only=False, active_only=False,
+         events_limit=None):
     if goal_id is None:
         if ready_only and account["role"] in HUMAN_ROLES:
             raise ValueError("The ready queue is available to AI accounts.")
         if attention_only and account["role"] not in HUMAN_ROLES:
             raise ValueError("The review inbox is available to goal requesters.")
         visible = []
-        for row in scoped_rows(db, account, before=before, ready_only=ready_only, attention_only=attention_only):
+        for row in scoped_rows(db, account, before=before, ready_only=ready_only, attention_only=attention_only,
+                               active_only=active_only):
             try:
                 visible.append(summary(db, account, row))
             except LookupError:

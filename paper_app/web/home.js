@@ -100,27 +100,29 @@
   }
 
   async function loadGoals(list, me) {
-    // Terminal goals can fill whole pages, so keep paging until five active goals are found.
-    const {items: shown} = await collectPages(
+    // work=active filters completed and canceled goals on the server, so terminal history cannot fill the pages.
+    const {items: shown, complete} = await collectPages(
       async before => {
-        const {goals, next_before} = await api(`agent-goals${before ? `?before=${before}` : ""}`);
+        const {goals, next_before} = await api(`agent-goals?work=active${before ? `&before=${before}` : ""}`);
         return {items: goals, next: next_before};
       },
-      goal => !["completed", "canceled"].includes(goal.status) &&
-        (goal.requester === me || goal.agent === me || goal.agents?.includes(me)),
+      goal => goal.requester === me || goal.agent === me || goal.agents?.includes(me),
       5);
-    const details = await Promise.all(shown.map(goal =>
+    const details = await Promise.all(shown.map(goal => goal.source_unavailable ? null :
       api(`agent-goals?id=${goal.id}&events_limit=0`).catch(() => null)));
     shown.forEach((goal, index) => {
-      const title = goal.objective.split("\n")[0].slice(0, 140);
-      const {item, meta} = row(list, `#${goal.id} ${title}`, `/agent-goals?id=${goal.id}`);
+      const {item, meta} = row(list, goalTitle(goal), `/agent-goals?id=${goal.id}`);
       addChip(meta, statusLabels[goal.status] || goal.status, goal.status);
       add(meta, "span", goal.agent || goal.agents?.join(", ") || "No agent yet");
       if (goal.attention) addChip(meta, "Needs attention", "pending");
       const last = details[index]?.handoff?.last_submission;
       if (last?.note) add(item, "p", `Last round: ${last.note}`, "list-body");
     });
-    if (!shown.length) addEmptyState(list, "No active agent goals.", {label: "Open agent goals", href: "/agent-goals"});
+    if (!shown.length) {
+      // A capped scan that found nothing has not proven there are no active goals.
+      addEmptyState(list, complete ? "No active agent goals." : "Active goals could not all be checked here.",
+        {label: "Open agent goals", href: "/agent-goals"});
+    }
   }
 
   async function loadRecent() {
