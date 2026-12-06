@@ -49,6 +49,7 @@ agentSearch.addEventListener("keydown", event => {
 function goalStatus(goal) {
   let state = goal.status === "assigned" ? "Ready" : labels[goal.status];
   if (goal.attention === "stalled") state = "Needs research direction";
+  else if (goal.attention === "direction") state = "Waiting for direction";
   else if (goal.attention === "approval" || (goal.require_approval && goal.status === "submitted")) state = "Awaiting approval";
   else if (goal.status === "submitted") state = "Awaiting review";
   return `${state} · ${goal.agent ? `Claimed by ${goal.agent} (${goal.agent_role})` : "Unclaimed"}`;
