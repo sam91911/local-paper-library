@@ -3,10 +3,12 @@
 import argparse
 import base64
 import getpass
+import hashlib
 import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,7 @@ class AgentClient(LibraryClient):
         self.username = username
         self.private_key = private_key
         self.renew_at = 0
+        self.token_cache = None
 
     @classmethod
     def from_identity(cls, path):
@@ -47,31 +50,99 @@ class AgentClient(LibraryClient):
         if not re.fullmatch(USERNAME, username) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
             raise ValueError("The AI identity file is invalid.")
         server_url = data.get("server_url") or f"http://127.0.0.1:{data['port']}"
-        return cls(None, username, Ed25519PrivateKey.from_private_bytes(base64.urlsafe_b64decode(key + "=")),
-                   server_url=server_url)
+        client = cls(None, username, Ed25519PrivateKey.from_private_bytes(base64.urlsafe_b64decode(key + "=")),
+                     server_url=server_url)
+        if os.name == "posix":
+            cache_root = Path(os.environ.get("XDG_CACHE_HOME", ""))
+            if not cache_root.is_absolute():
+                cache_root = Path.home() / ".cache"
+            identity = json.dumps([client.base, username, encode(client.private_key.public_key().public_bytes_raw())])
+            digest = hashlib.sha256(identity.encode()).hexdigest()
+            client.token_cache = cache_root / "paper-library" / f"agent-{digest}.json"
+        return client
 
     def sign(self, action, username, value):
         return encode(self.private_key.sign(f"paper-library:{action}:{username}:{value}".encode("ascii")))
 
-    def authorize(self):
-        if self.key is None or time.monotonic() >= self.renew_at:
-            self.key = None
-            challenge = json.loads(super().request("/api/ai/challenge", {"username": self.username}))
-            start = time.monotonic()
-            value = challenge["challenge"]
-            session = json.loads(super().request("/api/ai/login", {
-                "username": self.username, "challenge": value,
-                "signature": self.sign("login", challenge["username"], value),
-            }))
-            self.renew_at = start + session["expires_in"] - 10
-            self.key = session["access_token"]
+    def _read_token_cache(self):
+        if self.token_cache is None:
+            return None
+        try:
+            directory = self.token_cache.parent.lstat()
+            if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid() or directory.st_mode & 0o077:
+                return None
+            fd = os.open(self.token_cache, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    return None
+                cached = json.loads(stream.read(4096))
+            token, renew_at = cached["token"], cached["renew_at"]
+            remaining = renew_at - time.time()
+            if re.fullmatch(r"[A-Za-z0-9_.~-]+", token) and 0 < remaining <= 900:
+                return token, time.monotonic() + remaining
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return None
 
-    def request(self, route, data=None, *, limit=1_000_000):
+    def _write_token_cache(self, renew_at):
+        if self.token_cache is None:
+            return
+        temporary = None
+        try:
+            directory = self.token_cache.parent
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump({"token": self.key, "renew_at": renew_at}, stream)
+            temporary.replace(self.token_cache)
+        except OSError:
+            pass  # An unavailable cache must not prevent login.
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def authorize(self, *, rejected_token=None):
+        if self.key is not None and self.key != rejected_token and time.monotonic() < self.renew_at:
+            return
+        cached = self._read_token_cache()
+        if cached is not None and cached[0] != rejected_token:
+            self.key, self.renew_at = cached
+            return
+
+        self.key = None
+        challenge = self._auth_request("/api/ai/challenge", {"username": self.username})
+        start, wall_start = time.monotonic(), time.time()
+        value = challenge["challenge"]
+        session = self._auth_request("/api/ai/login", {
+            "username": self.username, "challenge": value,
+            "signature": self.sign("login", challenge["username"], value),
+        })
+        lifetime = session["expires_in"] - 10
+        self.renew_at = start + lifetime
+        self.key = session["access_token"]
+        self._write_token_cache(wall_start + lifetime)
+
+    def _auth_request(self, route, data):
+        return json.loads(super()._send(route, json.dumps(data).encode(), {"Content-Type": "application/json"}))
+
+    def _send(self, route, payload, headers, *, limit=1_000_000):
         self.authorize()
-        return super().request(route, data, limit=limit)
+        try:
+            return super()._send(route, payload, headers, limit=limit)
+        except LibraryError as error:
+            if error.status != 401:
+                raise
+        self.authorize(rejected_token=self.key)
+        return super()._send(route, payload, headers, limit=limit)
 
     def upload_pdf(self, filename, payload, recipients, *, audience="owner"):
-        self.authorize()
         return json.loads(self._send("/api/papers", payload, {
             "Content-Type": "application/pdf",
             "X-Paper-Filename": quote(filename, safe=""),
@@ -80,7 +151,6 @@ class AgentClient(LibraryClient):
         }))
 
     def upload_artifact(self, metadata, payload):
-        self.authorize()
         return json.loads(self._send("/api/research-upload", payload, {
             "Content-Type": "application/octet-stream",
             "X-Research-Metadata": quote(json.dumps(metadata), safe=""),

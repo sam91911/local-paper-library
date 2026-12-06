@@ -4,7 +4,8 @@ Use the enrolled identity and configured origin.
 `python3 -m paper_client.agent request --identity <path> <route>`.
 POST JSON with `--json-stdin`. Direct HTTP uses `Authorization: Bearer <key>`.
 Keep credentials out of URLs and output.
-Discover routes at `/api/openapi.json?index=1` and schemas with `?path=/api/tasks`.
+Discover routes at `/api/openapi.json?index=1`. Use `?path=/api/tasks&compact=1`
+for request body and success schemas, or `?path=/api/tasks` for full route details.
 
 Read `/api/unseen`. Resume active work first, then consider eligible
 assignments, reviews, mentions and notices. Follow `next_before` for more

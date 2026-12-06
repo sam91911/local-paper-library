@@ -320,7 +320,8 @@ CROSSREF = array(obj({**METADATA, "short_venue": STRING, "venue_group": STRING})
 PATHS = {
     "/api/openapi.json": {"get": operation("Discover API operations and request schemas", obj(),
         params=(param("index", enum("0", "1"), description="Use 1 to list paths, methods and summaries."),
-                param("path", array(STRING), description="Repeat for exact paths or path prefixes.")),
+                param("path", array(STRING), description="Repeat for exact paths or path prefixes."),
+                param("compact", enum("0", "1"), description="Use 1 with a path filter for body and success schemas.")),
         security=[], description="The default response describes the full API. Path slices include referenced components.")},
     client_distribution.DOWNLOAD_ROUTE: {"get": operation("Download the installable Python agent client",
         BINARY, response_type="application/zip", security=[],
@@ -994,7 +995,28 @@ def references(value):
             yield from references(child)
 
 
-def document(port, public_url=None, *, paths=()):
+def inline_schema(value):
+    if isinstance(value, dict):
+        if "$ref" in value:
+            return inline_schema(SCHEMAS[value["$ref"].removeprefix("#/components/schemas/")])
+        return {key: inline_schema(child) for key, child in value.items()}
+    if isinstance(value, list):
+        return [inline_schema(child) for child in value]
+    return value
+
+
+def compact_operation(operation):
+    def schemas(message):
+        return {media_type: inline_schema(media["schema"]) for media_type, media in message.get("content", {}).items()}
+
+    result = {"responses": {code: schemas(response) for code, response in operation["responses"].items()
+                            if code.startswith("2")}}
+    if body := operation.get("requestBody"):
+        result["requestBody"] = {"required": body.get("required", False), "content": schemas(body)}
+    return result
+
+
+def document(port, public_url=None, *, paths=(), compact=False):
     spec = {
         "openapi": "3.1.0",
         "info": {"title": "Paper Library API", "version": "1.0.0",
@@ -1019,6 +1041,10 @@ def document(port, public_url=None, *, paths=()):
         if not matches:
             raise LookupError(query)
         selected.update(matches)
+
+    if compact:
+        return {"paths": {path: {method: compact_operation(operation) for method, operation in operations.items()}
+                          for path, operations in selected.items()}}
 
     all_components = spec["components"]
     components = {}

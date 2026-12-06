@@ -109,6 +109,30 @@ class HttpTests(unittest.TestCase):
         for query in ("?index=2", "?index=1&index=0", "?index=1&path=/api/tasks"):
             self.assertEqual(self.get(route + query)[0], 400)
 
+    def test_compact_openapi_body_and_success_schemas(self):
+        route = "/api/openapi.json"
+        status, body = self.get(route + "?path=/api/tasks&compact=1", auth=False)
+        self.assertEqual(status, 200)
+        self.assertLess(len(body), 2000)
+        spec = json.loads(body)
+        self.assertEqual(set(spec), {"paths"})
+        methods = spec["paths"]["/api/tasks"]
+        self.assertEqual(set(methods["get"]), {"responses"})
+        self.assertEqual(set(methods["get"]["responses"]), {"200"})
+        self.assertEqual(methods["get"]["responses"]["200"]["application/json"]["required"], ["tasks"])
+        self.assertIn("revision", methods["post"]["requestBody"]["content"]["application/json"]["properties"])
+        self.assertEqual(methods["post"]["responses"]["200"]["application/json"]["required"], ["ok", "id"])
+
+        status, body = self.get(route + "?path=/api/skills&path=/api/project-image&compact=1", auth=False)
+        self.assertEqual(status, 200)
+        paths = json.loads(body)["paths"]
+        self.assertNotIn(b'"$ref"', body)
+        self.assertEqual(set(paths["/api/project-image"]["get"]["responses"]["200"]),
+                         {"image/png", "image/jpeg", "image/gif", "image/webp"})
+        self.assertEqual(self.get(route + "?path=/absent&compact=1")[0], 404)
+        for query in ("?compact=1", "?index=1&compact=1", "?path=/api/tasks&compact=1&compact=0"):
+            self.assertEqual(self.get(route + query)[0], 400)
+
     def test_task_detail_status_and_summary_filters(self):
         task_route = "/api/tasks"
         with library.connect(self.db) as db:

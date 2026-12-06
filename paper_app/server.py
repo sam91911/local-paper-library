@@ -379,14 +379,17 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/openapi.json":
             params = parse_qs(url.query, keep_blank_values=True)
             index = params.get("index", ["0"])
+            compact = params.get("compact", ["0"])
             if index not in (["0"], ["1"]) or (index == ["1"] and "path" in params):
                 self.send_json(400, {"error": "Use index=1 or one or more path filters."})
+            elif compact not in (["0"], ["1"]) or (compact == ["1"] and "path" not in params):
+                self.send_json(400, {"error": "Use compact=1 with one or more path filters."})
             elif index == ["1"]:
                 self.send_json(200, openapi.index())
             else:
                 try:
                     spec = openapi.document(self.server.server_port, getattr(self.server, "public_url", None),
-                                            paths=params.get("path", ()))
+                                            paths=params.get("path", ()), compact=compact == ["1"])
                 except LookupError:
                     self.send_json(404, {"error": "OpenAPI path unavailable. See /api/openapi.json?index=1."})
                 else:
