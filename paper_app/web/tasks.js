@@ -20,6 +20,15 @@ function taskPart(parent, tag, content) {
   return item;
 }
 
+const taskTones = {open: "accent", in_progress: "warning", closed: "success"};
+
+function taskChip(parent, content, tone) {
+  const chip = taskPart(parent, "span", content);
+  chip.className = "chip";
+  if (tone) chip.setAttribute("data-tone", tone);
+  return chip;
+}
+
 function openTaskEditor(task) {
   editingTask = task;
   staleTask = false;
@@ -51,11 +60,11 @@ function renderTasks() {
         ![task.title, task.description, task.assignee].some(value => value?.toLowerCase().includes(query))) continue;
     if (tag && !task.tag_keys?.includes(tag)) continue;
     const row = taskPart(list, "li", "");
-    row.className = "task-card";
+    row.className = "list-row";
     row.id = `task-${task.id}`;
     const header = taskPart(row, "div", "");
-    header.className = "task-toolbar";
-    taskPart(header, "h2", `#${task.id} ${task.title}`);
+    header.className = "list-row-head";
+    taskPart(header, "h2", `#${task.id} ${task.title}`).className = "list-row-title";
     const edit = taskPart(header, "button", "Edit");
     edit.className = "secondary";
     edit.setAttribute("aria-label", `Edit task #${task.id}`);
@@ -84,18 +93,21 @@ function renderTasks() {
         }
       });
     }
-    taskPart(row, "p", `${taskStatusLabels[task.status]} · Created by ${task.creator} · ${task.assignee || "Unassigned"}`);
-    if (task.tags?.length) taskPart(row, "p", task.tags.join(" · "));
+    const meta = taskPart(row, "p", "");
+    meta.className = "list-meta";
+    taskChip(meta, taskStatusLabels[task.status], taskTones[task.status]);
+    taskPart(meta, "span", `Created by ${task.creator} · ${task.assignee || "Unassigned"}`);
+    for (const label of task.tags || []) taskChip(meta, label);
     if (task.due_on) {
       const overdue = task.status !== "closed" && task.due_on < localDate;
-      const deadline = taskPart(row, "p", overdue ? "Overdue · " : "Due ");
+      const deadline = taskPart(meta, "span", overdue ? "Overdue · " : "Due ");
       deadline.classList.toggle("task-overdue", overdue);
       taskPart(deadline, "time", task.due_on).dateTime = task.due_on;
     }
-    if (task.description) taskPart(row, "p", task.description).className = "task-description";
+    if (task.description) taskPart(row, "p", task.description).className = "list-body task-description";
     if (task.issue_url) taskPart(row, "a", "View GitHub issue").href = task.issue_url;
   }
-  if (!list.children.length) taskPart(list, "li", "No tasks match this view.");
+  if (!list.children.length) taskPart(list, "li", "No tasks match this view.").className = "empty-state";
 }
 
 async function loadTasks() {
@@ -169,6 +181,11 @@ async function setupTasks() {
   if (!account) return;
   await loadTasks();
   taskElement("task-workspace").hidden = false;
+  taskElement("new-task").hidden = false;
+  if (location.hash === "#new") {
+    history.replaceState?.(null, "", location.pathname + location.search);
+    openTaskEditor();
+  }
 }
 
 setupTasks().catch(error => { taskStatus.textContent = error.message; });

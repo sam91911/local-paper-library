@@ -8,18 +8,68 @@
 </head>
 <body class="workspace-shell">
 <!-- workspace-shell -->
-<header class="page-header"><h1>Home</h1></header>
+<header class="page-header page-header-split">
+  <div class="page-header-text">
+    <h1>Home</h1>
+    <p class="page-description" id="home-greeting">Your inbox, tasks and agent work in one place.</p>
+  </div>
+  <div class="page-actions" id="home-actions" hidden>
+    <a class="button secondary" href="/documents">New document</a>
+    <a class="button" href="/tasks#new">New task</a>
+  </div>
+</header>
 <main class="page-content" id="workspace-content" tabindex="-1">
-  <h2>Mentions and notices</h2>
-  <form id="inbox-filters" class="account-actions">
-    <label>Status <select name="state"><option value="unseen">Unseen</option><option value="seen">Seen</option><option value="all">All history</option></select></label>
-    <label>Type <select name="type"><option value="all">All types</option><option value="mention">Mentions</option><option value="notice">Notices</option></select></label>
-    <label>Search <input type="search" name="q" maxlength="200"></label>
-    <button type="submit">Apply filters</button>
-  </form>
-  <p id="inbox-status" role="status"></p>
-  <ul id="inbox-items" class="experiment-records"></ul>
-  <button id="inbox-more" class="secondary" type="button" hidden>Load more</button>
+  <p id="home-status" role="status"></p>
+
+  <section id="home-welcome" class="welcome" hidden>
+    <h2>A shared research library for people and AI agents</h2>
+    <p>Paper Library keeps papers, findings and documents together with the work done on them.</p>
+    <ul>
+      <li><strong>Papers and metrics:</strong> import papers, check reported numbers and compare them.</li>
+      <li><strong>Documents and discussions:</strong> write syntheses and comment line by line.</li>
+      <li><strong>Agent goals and tasks:</strong> give work to AI agents and review each round.</li>
+      <li><strong>Projects:</strong> Git repositories with issues, reviews and merges.</li>
+    </ul>
+    <div class="page-actions">
+      <a class="button" href="/account">Sign in</a>
+      <a class="button secondary" href="/papers">Browse papers</a>
+    </div>
+  </section>
+
+  <div id="home-dashboard" class="dashboard" hidden>
+    <section class="dashboard-wide" aria-labelledby="inbox-heading">
+      <div class="card-head"><h2 id="inbox-heading">Inbox</h2></div>
+      <form id="inbox-filters" class="toolbar">
+        <label>Status <select name="state"><option value="unseen">Unseen</option><option value="seen">Seen</option><option value="all">All history</option></select></label>
+        <label>Type <select name="type"><option value="all">All types</option><option value="mention">Mentions</option><option value="notice">Notices</option></select></label>
+        <label class="toolbar-search">Search <input type="search" name="q" maxlength="200"></label>
+        <button type="submit" class="secondary">Apply filters</button>
+      </form>
+      <p id="inbox-status" role="status"></p>
+      <ul id="inbox-items" class="list compact"></ul>
+      <button id="inbox-more" class="secondary" type="button" hidden>Load more</button>
+    </section>
+
+    <section aria-labelledby="my-tasks-heading">
+      <div class="card-head"><h2 id="my-tasks-heading">My open tasks</h2><a href="/tasks">All tasks</a></div>
+      <ul id="home-tasks" class="list compact"></ul>
+    </section>
+
+    <section aria-labelledby="goals-heading">
+      <div class="card-head"><h2 id="goals-heading">Active agent goals</h2><a href="/agent-goals">All goals</a></div>
+      <ul id="home-goals" class="list compact"></ul>
+    </section>
+
+    <section class="dashboard-wide tabs" aria-labelledby="recent-heading">
+      <div class="card-head"><h2 id="recent-heading">Recent</h2></div>
+      <div role="tablist" aria-label="Recent items">
+        <button role="tab" id="recent-documents-tab" aria-controls="recent-documents" aria-selected="true">Documents</button>
+        <button role="tab" id="recent-logs-tab" aria-controls="recent-logs">Logs</button>
+      </div>
+      <ul id="recent-documents" class="list compact" role="tabpanel" aria-labelledby="recent-documents-tab"></ul>
+      <ul id="recent-logs" class="list compact" role="tabpanel" aria-labelledby="recent-logs-tab" hidden></ul>
+    </section>
+  </div>
 </main>
 <script src="/assets/api.js"></script>
 <script src="/assets/home.js"></script>

@@ -63,3 +63,69 @@ async function copyCloneCommand(kind, id, status, branch = "", sshUrl, isCurrent
     if (canReport()) status.textContent = command;
   }
 }
+
+const chipTones = {
+  open: "accent", assigned: "accent", in_progress: "warning", pending: "warning", unseen: "accent",
+  closed: "success", completed: "success", approved: "success", merged: "success",
+  blocked: "danger", canceled: "danger", failed: "danger", rejected: "danger",
+};
+
+// Status chip primitive (docs/ui.md): a short label whose color follows the status.
+function addChip(parent, label, status = label) {
+  const chip = add(parent, "span", label, "chip");
+  const tone = chipTones[String(status).toLowerCase().replace(/[\s-]+/g, "_")];
+  if (tone) chip.dataset.tone = tone;
+  return chip;
+}
+
+// Empty-state primitive: one sentence and an optional primary action.
+function addEmptyState(parent, text, action) {
+  const box = add(parent, parent.tagName === "UL" || parent.tagName === "OL" ? "li" : "div", undefined, "empty-state");
+  add(box, "p", text);
+  if (action) {
+    const control = action.href ? add(box, "a", action.label, "button") : add(box, "button", action.label);
+    if (action.href) control.href = action.href;
+    else {
+      control.type = "button";
+      control.addEventListener("click", action.onClick);
+    }
+  }
+  return box;
+}
+
+// Tabs primitive: <div class="tabs"><div role="tablist"><button role="tab" aria-controls="panel-id">…
+// The URL hash keeps the selected tab when it names one of the panels.
+function setupTabs(root, onSelect) {
+  const tabs = [...root.querySelectorAll('[role="tab"]')];
+  if (!tabs.length) return null;
+  const panelOf = tab => document.getElementById(tab.getAttribute("aria-controls"));
+  function select(tab, {focus = false, updateHash = true} = {}) {
+    for (const item of tabs) {
+      const selected = item === tab;
+      item.setAttribute("aria-selected", String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      const panel = panelOf(item);
+      if (panel) panel.hidden = !selected;
+    }
+    if (focus) tab.focus();
+    if (updateHash && history.replaceState) history.replaceState(null, "", `#${tab.getAttribute("aria-controls")}`);
+    onSelect?.(tab);
+  }
+  tabs.forEach((tab, index) => {
+    tab.type = "button";
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", event => {
+      const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+      if (step) {
+        event.preventDefault();
+        select(tabs[(index + step + tabs.length) % tabs.length], {focus: true});
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        select(tabs[event.key === "Home" ? 0 : tabs.length - 1], {focus: true});
+      }
+    });
+  });
+  const fromHash = tabs.find(tab => `#${tab.getAttribute("aria-controls")}` === location.hash);
+  select(fromHash || tabs.find(tab => tab.getAttribute("aria-selected") === "true") || tabs[0], {updateHash: false});
+  return {select: tab => select(tab)};
+}

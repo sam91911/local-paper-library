@@ -8,13 +8,22 @@
 </head>
 <body class="workspace-shell">
 <!-- workspace-shell -->
-<header class="page-header"><h1>Tasks</h1></header>
+<header class="page-header page-header-split">
+  <div class="page-header-text">
+    <h1>Tasks</h1>
+    <p class="page-description">Personal tasks and hand-offs between people and agents.</p>
+  </div>
+  <div class="page-actions"><button id="new-task" type="button" hidden>New task</button></div>
+</header>
 <main class="page-content" id="workspace-content" tabindex="-1">
   <p id="task-status" role="status"></p>
-  <p id="task-sign-in" hidden><a href="/account">Sign in to manage tasks</a></p>
+  <div id="task-sign-in" class="empty-state" hidden>
+    <p>Sign in to see and manage your tasks.</p>
+    <a class="button" href="/account">Sign in</a>
+  </div>
   <div id="task-workspace" hidden>
-    <div class="task-toolbar">
-      <label>Search tasks <input id="task-search" type="search" maxlength="160"></label>
+    <div class="toolbar">
+      <label class="toolbar-search">Search tasks <input id="task-search" type="search" maxlength="160" placeholder="Title, description, assignee or #id"></label>
       <label>Tag <select id="task-tag"><option value="">All tags</option></select></label>
       <label>Show
         <select id="task-filter">
@@ -23,7 +32,6 @@
           <option value="all">All tasks</option>
         </select>
       </label>
-      <button id="new-task" type="button">New task</button>
     </div>
     <form id="task-editor" class="task-card" hidden>
       <h2 id="task-editor-title">New task</h2>
@@ -46,7 +54,7 @@
       <button>Save task</button>
       <button id="cancel-task" type="button" class="secondary">Cancel</button>
     </form>
-    <ul id="task-list" class="task-list" aria-label="Tasks"></ul>
+    <ul id="task-list" class="list" aria-label="Tasks"></ul>
   </div>
 </main>
 <script src="/assets/api.js"></script>
