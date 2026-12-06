@@ -99,13 +99,15 @@ class AIRegistrationTests(unittest.TestCase):
         self.assertEqual(self.api("/api/ai/invitations", key=self.owner)["invitations"][0]["status"], "expired")
         active = self.api("/api/ai/invitations", key=self.owner, data={"username": "reviewer", "role": "local"})
 
-        def send(client, route, data=None, **_):
+        def send(client, route, payload, headers, **_):
+            data = json.loads(payload) if payload is not None else None
             status, result = request(self.database, route, key=client.key, data=data)
             if status != 200:
                 raise review.LibraryError(result["error"], status)
             return json.dumps(result).encode()
 
-        with patch.object(agent.LibraryClient, "request", send):
+        with patch.object(agent.LibraryClient, "_send", send), \
+                patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.database.parent / "cache")}):
             with self.assertRaisesRegex(ValueError, "expired"):
                 agent.register(identity, "reviewer", "http://127.0.0.1:8765" + expired["registration_path"])
             saved = identity.read_bytes()
@@ -115,8 +117,9 @@ class AIRegistrationTests(unittest.TestCase):
             client = agent.AgentClient.from_identity(identity)
             client.require_role("local")
             first_token = client.key
-            client.renew_at = 0
-            self.assertIn("skill", client.get_json("/api/skills/default"))
+            with patch.object(agent.time, "monotonic", return_value=client.renew_at + 1), \
+                    patch.object(agent.time, "time", return_value=agent.time.time() + 900):
+                self.assertIn("skill", client.get_json("/api/skills/default"))
             self.assertNotEqual(first_token, client.key)
         if os.name == "posix":
             self.assertEqual(identity.stat().st_mode & 0o777, 0o600)
