@@ -4,7 +4,7 @@ import hashlib
 import re
 from datetime import datetime, timezone
 
-from . import sharing
+from . import sharing, webhooks
 
 USERNAME_MENTION = re.compile(r"(?<![A-Za-z0-9_.+@-])@([A-Za-z0-9][A-Za-z0-9_.-]{1,31})(?![A-Za-z0-9_.-])")
 SCHEMA = (
@@ -32,6 +32,7 @@ def sync(db, kind, content_id, author_id, content):
     names = {match.lower() for match in USERNAME_MENTION.findall(content)}
     table, field = {"comment": ("comment_mentions", "comment_id"),
                     "document": ("document_mentions", "document_id")}[kind]
+    previous = {row[0] for row in db.execute(f"SELECT account_id FROM {table} WHERE {field}=?", (content_id,))}
     db.execute(f"DELETE FROM {table} WHERE {field}=?", (content_id,))
     candidates = sorted(names | {name.rstrip(".") for name in names})
     accounts = {}
@@ -42,13 +43,33 @@ def sync(db, kind, content_id, author_id, content):
             f"SELECT LOWER(username),id FROM accounts WHERE disabled_at IS NULL AND LOWER(username) IN ({placeholders})",
             batch))
     recipients = {accounts.get(name, accounts.get(name.rstrip("."))) for name in names}
+    recipients -= {None, author_id}
     db.executemany(f"INSERT INTO {table}({field},account_id) VALUES (?,?)",
-                   ((content_id, recipient) for recipient in recipients - {None, author_id}))
+                   ((content_id, recipient) for recipient in recipients))
+    if recipients - previous:
+        source_table = "comments" if kind == "comment" else "documents"
+        scheduled = db.execute(f"SELECT scheduled_at FROM {source_table} WHERE id=?", (content_id,)).fetchone()[0]
+        if kind == "comment":
+            context = db.execute("""WITH RECURSIVE ancestors AS (
+                SELECT id,parent_id,document_id,scheduled_at FROM comments WHERE id=?
+                UNION ALL SELECT c.id,c.parent_id,c.document_id,c.scheduled_at
+                          FROM comments c JOIN ancestors a ON c.id=a.parent_id
+            ) SELECT MAX(a.scheduled_at) AS thread_due,MAX(d.scheduled_at) AS document_due
+              FROM ancestors a LEFT JOIN documents d ON d.id=a.document_id""", (content_id,)).fetchone()
+            scheduled = max(context["thread_due"] or 0, context["document_due"] or 0)
+        for recipient in recipients - previous:
+            webhooks.enqueue(db, recipient, "mention", kind, content_id, due=scheduled or None)
 
 
-def mention_items(db, account):
+def mention_items(db, account, *, target=None):
     from . import library
 
+    params = sharing.viewer_params(account, comment_id=None, document_id=None)
+    if target:
+        params[f"{target[0]}_id"] = target[1]
+        params["target_kind"] = target[0]
+    else:
+        params["target_kind"] = None
     rows = db.execute(sharing.PAPER_SCOPE + """
         SELECT 'comment' AS item_kind,c.id AS id,c.paper_id,c.document_id,c.updated AS updated,c.body AS body,
                d.kind AS document_kind,d.source_url,COALESCE(d.title,NULLIF(p.title,''),'Paper') AS title,
@@ -57,14 +78,16 @@ def mention_items(db, account):
         LEFT JOIN visible_papers p ON p.id=c.paper_id
         LEFT JOIN visible_documents d ON d.id=c.document_id
         LEFT JOIN comment_authors ca ON ca.comment_id=c.id LEFT JOIN accounts a ON a.id=ca.account_id
-        WHERE m.account_id=:viewer AND c.deleted=0 AND
+        WHERE m.account_id=:viewer AND c.deleted=0
+          AND (:target_kind IS NULL OR (:target_kind='comment' AND c.id=:comment_id)) AND
           (d.id IS NOT NULL OR (p.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM archived_papers x WHERE x.paper_id=p.id)))
         UNION ALL
         SELECT 'document',d.id,NULL,d.id,d.updated,d.markdown,d.kind,d.source_url,d.title,a.username
         FROM document_mentions m JOIN visible_documents d ON d.id=m.document_id
         JOIN accounts a ON a.id=d.owner_id WHERE m.account_id=:viewer
+          AND (:target_kind IS NULL OR (:target_kind='document' AND d.id=:document_id))
         ORDER BY updated DESC,id DESC,item_kind
-        """, sharing.viewer_params(account))
+        """, params)
     result = []
     for row in rows:
         comment = row["item_kind"] == "comment"

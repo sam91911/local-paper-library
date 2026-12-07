@@ -2,7 +2,7 @@
 
 import subprocess
 
-from . import accounts, findings, project_browser, projects, sharing, skills
+from . import accounts, findings, project_browser, projects, sharing, skills, webhooks
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS activity_logs (
@@ -189,6 +189,8 @@ def write_issue(db, account, data):
         item_id = db.execute("""INSERT INTO project_issues(project_id,author_id,title,body,assignee_id)
                                 VALUES (?,?,?,?,?) RETURNING id""",
                              (project_id, account["id"], title, body, assignee)).fetchone()[0]
+        if assignee != account["id"]:
+            webhooks.enqueue(db, assignee, "issue_assigned", "issue", item_id)
         return {"id": item_id}
     item_id = findings.positive_id(data.get("id"))
     issue = _issue(db, project_id, item_id)
@@ -222,4 +224,8 @@ def write_issue(db, account, data):
         (title, body, status, assignee, item_id, data["revision"]),
     ).rowcount:
         raise sharing.EditConflict("This issue changed. Reload it before saving.")
+    if status == "open" and assignee != account["id"] and (
+        assignee != issue["assignee_id"] or issue["status"] == "closed"
+    ):
+        webhooks.enqueue(db, assignee, "issue_assigned", "issue", item_id)
     return {"id": item_id}

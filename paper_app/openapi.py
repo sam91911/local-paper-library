@@ -286,6 +286,11 @@ DEFAULT_SKILL_DETAIL = obj({"skill": obj({
     "id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,
     "tags": array(STRING), "revision": ID, "can_manage": BOOLEAN,
 })}, ("skill",))
+WEBHOOK_EVENT = enum("mention", "task_assigned", "goal_submitted", "goal_directed", "review_requested", "issue_assigned")
+WEBHOOKS = obj({"webhooks": array(obj({
+    "id": ID, "revision": ID, "destination": STRING, "provider": enum("discord", "slack", "https"),
+    "events": array(WEBHOOK_EVENT), "failures": COUNT, "enabled": BOOLEAN, "last_delivery": nullable(COUNT),
+}))}, ("webhooks",))
 INBOX_STATE = {"type": enum("mention", "notice"), "version": STRING, "seen": BOOLEAN}
 INBOX_ITEM = obj({
     **INBOX_STATE, "kind": enum("comment", "document", "task", "review", "goal"), "id": ID,
@@ -806,6 +811,18 @@ PATHS = {
         description="Removes the record and its discussion from normal access. Existing references become unavailable.")},
     "/api/document": {"get": operation("Read a visible document", obj({"document": ref("Document")}, ("document",)),
         params=(param("id", ID, required=True),))},
+    "/api/webhooks": {
+        "get": operation("List masked notification webhooks", WEBHOOKS, security=RESEARCH_AUTH),
+        "post": operation("Create, edit, test, or remove a notification webhook", WEBHOOKS,
+            body={"oneOf": [
+                obj({"action": enum("create"), "url": {"type": "string", "format": "uri", "writeOnly": True},
+                     "events": array(WEBHOOK_EVENT)}, ("action", "url", "events")),
+                obj({"action": enum("edit"), "id": ID, "revision": ID, "enabled": BOOLEAN,
+                     "events": array(WEBHOOK_EVENT)}, ("action", "id", "revision")),
+                obj({"action": enum("test", "remove"), "id": ID, "revision": ID}, ("action", "id", "revision")),
+            ]}, security=RESEARCH_AUTH,
+            description="Each account can save up to three destinations. Tests are queued for asynchronous delivery."),
+    },
     "/api/inbox": {
         "get": operation("Find visible mentions and assignment notices", obj({
             "items": array(INBOX_ITEM), "next_offset": nullable(COUNT),

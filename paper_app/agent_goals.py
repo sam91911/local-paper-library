@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from . import accounts, activity, ai_accounts, experiments, findings, goals, reviews, sharing, skills, tasks
+from . import accounts, activity, ai_accounts, experiments, findings, goals, reviews, sharing, skills, tasks, webhooks
 
 GOAL_TABLE = """CREATE TABLE IF NOT EXISTS {table} (
         id INTEGER PRIMARY KEY, requester_id INTEGER NOT NULL REFERENCES accounts(id),
@@ -543,4 +543,10 @@ def update(db, account, data):
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (goal_id, revision, account["id"], request_id, digest, action, status, note, json.dumps(evidence), now, json.dumps(research) if research is not None else None, pause_reason),
     )
+    if action == "submit":
+        webhooks.enqueue(db, row["requester_id"], "goal_submitted", "goal", goal_id)
+    if action == "direct":
+        for agent in listed_agents(db, goal_id):
+            if claimant_id is None or agent["id"] == claimant_id:
+                webhooks.enqueue(db, agent["id"], "goal_directed", "goal", goal_id)
     return read(db, account, goal_id=goal_id)

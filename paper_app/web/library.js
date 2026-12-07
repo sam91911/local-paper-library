@@ -132,6 +132,7 @@ function showAccount() {
   username.hidden = !account;
   username.textContent = account ? `Username: ${account.username}` : "";
   element("key-panel").hidden = !account;
+  element("webhook-panel").hidden = !account;
   element("human-invitation-panel").hidden = account?.role !== "user";
   element("ai-registration-panel").hidden = account?.role !== "user";
   const email = element("account-email");
