@@ -32,7 +32,7 @@ class FakeLibrary:
 
     def request(self, route, data=None, *, limit=1_000_000):
         self.calls.append((route, data))
-        response = self.responses.get(route.split("?")[0])
+        response = self.responses.get(route, self.responses.get(route.split("?")[0]))
         if isinstance(response, Exception):
             raise response
         return json.dumps(response if response is not None else {}).encode()
@@ -154,7 +154,7 @@ class CoreTests(BridgeTestCase):
     def test_pending_posts_once_without_marking_seen(self):
         core = self.core({"/api/unseen": UNSEEN})
         posts = core.pending_posts()
-        self.assertEqual(len(posts), 4)
+        self.assertEqual(len(posts), 3)
         for index, (key, _text, target) in enumerate(posts):
             core.state.record(key, 900 + index, target)
         self.assertEqual(core.pending_posts(), [])
@@ -165,6 +165,42 @@ class CoreTests(BridgeTestCase):
                                                 "url": "/papers?paper=5"})
         if os.name == "posix":
             self.assertEqual((self.directory / "state.json").stat().st_mode & 0o777, 0o600)
+
+    def test_task_and_matching_notice_post_once(self):
+        core = self.core({"/api/unseen": UNSEEN})
+        keys = [key for key, _, _ in core.pending_posts()]
+        self.assertEqual(keys.count("task::109:2"), 1)
+        self.assertFalse(any(key.startswith("notices:") for key in keys))
+        other = {"type": "notice", "kind": "task", "id": 120, "version": "1", "title": "Other", "url": "/tasks?task=120"}
+        core.client.responses["/api/unseen"] = dict(UNSEEN, notices=UNSEEN["notices"] + [other])
+        self.assertIn("task::120:1", [key for key, _, _ in core.pending_posts()])
+
+    def test_poll_follows_goal_and_inbox_cursors(self):
+        late_goal = {"id": 3, "status": "assigned", "updated": 5, "actions": ["start"]}
+        late_mention = dict(UNSEEN["mentions"][0], id=78)
+        core = self.core({
+            "/api/unseen": dict(UNSEEN, next_before=10, next_inbox_offset=50),
+            "/api/unseen?before=10": {"goals": [late_goal], "next_before": None},
+            "/api/unseen?inbox_offset=50": dict(UNSEEN, mentions=[late_mention], next_inbox_offset=None),
+        })
+        keys = [key for key, _, _ in core.pending_posts()]
+        self.assertIn("goal::3:5", keys)
+        self.assertIn("mentions:comment:78:3", keys)
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
+
+    def test_poll_stops_at_page_cap(self):
+        core = self.core({"/api/unseen": dict(UNSEEN, next_inbox_offset=50)})
+        core.pending_posts()
+        self.assertEqual(len(core.client.calls), discord_bridge.MAX_UNSEEN_PAGES)
+
+    def test_outbound_channel_must_be_in_configured_guild(self):
+        inside = SimpleNamespace(guild=SimpleNamespace(id=GUILD))
+        self.assertIs(discord_bridge.check_channel(inside, GUILD), inside)
+        for channel in (SimpleNamespace(guild=SimpleNamespace(id=999999999999999999)), SimpleNamespace(guild=None),
+                        SimpleNamespace()):
+            with self.assertRaises(ValueError):
+                discord_bridge.check_channel(channel, GUILD)
 
     def test_new_version_is_posted_again(self):
         core = self.core({"/api/unseen": UNSEEN})
@@ -221,9 +257,9 @@ class HandlerTests(BridgeTestCase):
     def test_poll_posts_to_channel_and_remembers_message(self):
         handlers = self.handlers({"/api/unseen": UNSEEN})
         channel = SimpleNamespace(send=Recorder(SimpleNamespace(id=5000)))
-        self.assertEqual(run(handlers.post_pending(channel)), 4)
+        self.assertEqual(run(handlers.post_pending(channel)), 3)
         self.assertEqual(run(handlers.post_pending(channel)), 0)
-        self.assertEqual(len(channel.send.calls), 4)
+        self.assertEqual(len(channel.send.calls), 3)
 
     def message(self, author=ALICE, reference=5000, content="Agreed"):
         return SimpleNamespace(author=SimpleNamespace(id=author, bot=False), content=content,
@@ -281,8 +317,17 @@ class FakeIntents:
 
 
 class FakeClient:
+    channel = None
+
     def __init__(self, *, intents, allowed_mentions):
         self.intents, self.allowed_mentions = intents, allowed_mentions
+        self.closed = False
+
+    def get_channel(self, _channel_id):
+        return self.channel
+
+    async def close(self):
+        self.closed = True
 
 
 class BuildBotTests(BridgeTestCase):
@@ -297,6 +342,21 @@ class BuildBotTests(BridgeTestCase):
         self.assertEqual(set(group.commands["task"].commands), {"add"})
         self.assertEqual(bot.allowed_mentions, "none")
         self.assertTrue(bot.intents.message_content)
+
+    def test_ready_refuses_channel_from_another_guild(self):
+        discord = SimpleNamespace(Client=FakeClient, Intents=FakeIntents, Object=lambda id: SimpleNamespace(id=id),
+                                  AllowedMentions=SimpleNamespace(none=lambda: "none"))
+        app_commands = SimpleNamespace(CommandTree=FakeTree, Group=FakeGroup)
+        core = self.core({"/api/unseen": UNSEEN})
+        bot = discord_bridge.build_bot(core, discord, app_commands)
+        bot.channel = SimpleNamespace(guild=SimpleNamespace(id=999999999999999999), send=Recorder())
+        with self.assertLogs(discord_bridge.LOG, "ERROR"):
+            run(bot.on_ready())
+        self.assertEqual(bot.loops, [])
+        self.assertTrue(bot.closed)
+        self.assertIsInstance(bot.config_error, ValueError)
+        self.assertEqual(bot.channel.send.calls, [])
+        self.assertEqual(core.client.calls, [])
 
 
 if __name__ == "__main__":

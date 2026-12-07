@@ -53,6 +53,6 @@ Only Discord users listed in the configuration may use commands, and only in the
      --identity ~/.paper-library/bridge.json --config ~/.paper-library/discord.toml
    ```
 
-The bridge acts with the permissions of its identity, not of the Discord user. The `[users]` map only decides who may ask and whose name appears in the created task or comment. To stop posting an item again after a restart, keep the state file. Delete it to repost the current queue.
+The bridge acts with the permissions of its identity, not of the Discord user. The `[users]` map only decides who may ask and whose name appears in the created task or comment. Everyone who can view `channel_id` can read the posted titles and excerpts, whether or not they are in `[users]`, so use a private channel. The bridge stops at startup if `channel_id` is not in `guild_id`. To stop posting an item again after a restart, keep the state file. Delete it to repost the current queue.
 
-橋接使用其身分的權限操作，而非 Discord 使用者的權限；`[users]` 對照表只決定誰可以下指令，以及任務或留言中記錄的名稱。保留狀態檔即可在重新啟動後避免重複張貼。
+橋接使用其身分的權限操作，而非 Discord 使用者的權限；`[users]` 對照表只決定誰可以下指令，以及任務或留言中記錄的名稱。凡能檢視 `channel_id` 的成員，不論是否列在 `[users]`，都能讀到張貼的標題與摘錄，請使用私人頻道。若 `channel_id` 不屬於 `guild_id`，橋接會在啟動時停止。保留狀態檔即可在重新啟動後避免重複張貼。

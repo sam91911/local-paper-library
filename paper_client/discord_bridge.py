@@ -26,6 +26,7 @@ COMMENT_LIMIT = 4000
 SEARCH_LIMIT = 160
 POSTED_LIMIT = 2000
 REPLY_TARGET_LIMIT = 500
+MAX_UNSEEN_PAGES = 20
 DISCORD_ID = re.compile(r"[0-9]{15,22}")
 USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,31}")
 
@@ -143,6 +144,13 @@ def item_key(section, item):
     return f"{section}:{item.get('kind', '')}:{item.get('id')}:{version}"
 
 
+def canonical_key(section, item):
+    """Key an inbox item so a task notice matches the actionable task with the same revision."""
+    if item.get("kind") == "task":
+        return item_key("task", {"id": item.get("id"), "version": item.get("version")})
+    return item_key(section, item)
+
+
 def reply_target(item):
     """Return where a Discord reply to this bridged item should go, or None."""
     kind, item_id, url = item.get("kind"), item.get("id"), item.get("url") or ""
@@ -243,29 +251,68 @@ class BridgeCore:
         result = self.call("/api/comments", {**data, "body": body})
         return f"Posted comment #{result['comment_id']} {self.link(target.get('url'))}"
 
+    def collect_unseen(self):
+        """Read every page of /api/unseen without marking anything seen.
+
+        Goals follow next_before; inbox mentions and notices follow next_inbox_offset.
+        Tasks and reviews come from the first page only, as the server returns them there.
+        """
+        first = self.call("/api/unseen")
+        collected = {section: list(first.get(section) or []) for section in
+                     ("goals", "tasks", "reviews", "mentions", "notices")}
+        before, pages = first.get("next_before"), 1
+        while before is not None and pages < MAX_UNSEEN_PAGES:
+            page = self.call(f"/api/unseen?before={int(before)}")
+            collected["goals"].extend(page.get("goals") or [])
+            before, pages = page.get("next_before"), pages + 1
+        offset, pages = first.get("next_inbox_offset"), 1
+        while offset is not None and pages < MAX_UNSEEN_PAGES:
+            page = self.call(f"/api/unseen?inbox_offset={int(offset)}")
+            for section in ("mentions", "notices"):
+                collected[section].extend(page.get(section) or [])
+            offset, pages = page.get("next_inbox_offset"), pages + 1
+        return collected
+
     def pending_posts(self):
-        """Return (key, text, reply target) for unseen items not posted yet. Does not mark items seen."""
-        unseen = self.call("/api/unseen")
+        """Return (key, text, reply target) for unseen items not posted yet. Does not mark items seen.
+
+        A task notice and the matching actionable task share one key, so each version is posted once.
+        """
+        unseen = self.collect_unseen()
         posts = []
-        for goal in unseen.get("goals", []):
+        for goal in unseen["goals"]:
             url = f"/agent-goals?id={goal['id']}"
             posts.append((item_key("goal", {**goal, "version": goal.get("updated")}),
                           f"Goal #{goal['id']} is {goal['status']}. {self.link(url)}", {"kind": "goal", "url": url}))
-        for task in unseen.get("tasks", []):
+        for task in unseen["tasks"]:
             url = f"/tasks?task={task['id']}"
             posts.append((item_key("task", task), f"Task #{task['id']} [{task.get('status', '')}] "
                           f"{plain(task.get('title'))} {self.link(url)}", {"kind": "task", "url": url}))
-        for review in unseen.get("reviews", []):
+        for review in unseen["reviews"]:
             posts.append((item_key("review", review),
                           f"Review #{review['id']} is waiting on {review.get('kind')} {review.get('target_id')}.", None))
         for section in ("mentions", "notices"):
-            for item in unseen.get(section, []):
+            for item in unseen[section]:
                 author = f" from {plain(item['author'])}" if item.get("author") else ""
                 excerpt = f"\n> {plain(clip(item['excerpt'], 300))}" if item.get("excerpt") else ""
-                posts.append((item_key(section, item),
+                posts.append((canonical_key(section, item),
                               f"{item.get('type', section[:-1]).title()}{author}: {plain(item.get('title'))} "
                               f"{self.link(item.get('url'))}{excerpt}", reply_target(item)))
-        return [(key, clip(text), target) for key, text, target in posts if not self.state.seen(key)]
+        pending, keys = [], set()
+        for key, text, target in posts:
+            if key in keys or self.state.seen(key):
+                continue
+            keys.add(key)
+            pending.append((key, clip(text), target))
+        return pending
+
+
+def check_channel(channel, guild_id):
+    """Refuse an outbound channel outside the configured guild, so excerpts never leave it."""
+    guild = getattr(channel, "guild", None)
+    if guild is None or getattr(guild, "id", None) != guild_id:
+        raise ValueError("The configured channel_id is not a channel of the configured guild_id.")
+    return channel
 
 
 class BridgeHandlers:
@@ -359,6 +406,7 @@ def build_bot(core, discord, app_commands):
             super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
             self.stop_event = asyncio.Event()
             self.loops = []
+            self.config_error = None
             self.tree = app_commands.CommandTree(self)
             group = app_commands.Group(name="paper", description="Use the paper library")
             group.command(name="inbox", description="Show the bridge agent's unseen work")(handlers.inbox)
@@ -375,6 +423,13 @@ def build_bot(core, discord, app_commands):
             if self.loops:
                 return
             channel = self.get_channel(core.config["channel_id"]) or await self.fetch_channel(core.config["channel_id"])
+            try:
+                check_channel(channel, core.config["guild_id"])
+            except ValueError as error:
+                LOG.error("Configuration error: %s Stopping the bridge.", error)
+                self.config_error = error
+                await self.close()
+                return
             self.loops = [
                 asyncio.create_task(_every(60, self.heartbeat, "Heartbeat", self.stop_event)),
                 asyncio.create_task(_every(core.config["poll_seconds"], lambda: handlers.post_pending(channel),
@@ -418,6 +473,8 @@ def run(client, config_path):
                 pass
         async with bot:
             await bot.start(config["token"])
+        if bot.config_error is not None:
+            raise bot.config_error
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     started = time.monotonic()
