@@ -9,6 +9,9 @@ description = "Workstation AI review client for the local paper library"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=40"]
 
+[project.optional-dependencies]
+discord = ["discord.py>=2.5,<3"]
+
 [tool.setuptools]
 packages = ["paper_client"]
 package-dir = {paper_client = "."}

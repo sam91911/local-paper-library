@@ -317,6 +317,9 @@ def main():
     runner.add_argument("runner_command", nargs=argparse.REMAINDER, help="Local command and arguments after --")
     check_result = commands.add_parser("report-check-result", help="Record a scheduled check-in outcome")
     check_result.add_argument("outcome", choices=CHECK_RESULTS)
+    bridge = commands.add_parser("bridge-discord", help="Bridge a Discord channel to the library (needs the discord extra)")
+    bridge.add_argument("--identity", type=Path, required=True)
+    bridge.add_argument("--config", type=Path, required=True, help="Local 0600 TOML file with the bot token and user map")
     git_header = commands.add_parser("git-header", help="Generate a short-lived Git authorization header")
     git_header.add_argument("--identity", type=Path, required=True)
     git_header.add_argument("--server-url", required=True, help="Confirm the destination library origin")
@@ -353,6 +356,13 @@ def main():
             result_path = os.environ.get("PAPER_AGENT_CHECK_RESULT")
             if result_path:
                 Path(result_path).write_text(args.outcome, encoding="ascii")
+        elif args.command == "bridge-discord":
+            from . import discord_bridge
+            client = AgentClient.from_identity(args.identity.expanduser())
+            try:
+                discord_bridge.run(client, args.config)
+            except KeyboardInterrupt:
+                return
         elif args.command == "git-header":
             client = AgentClient.from_identity(args.identity.expanduser())
             if client.base != library_origin(args.server_url):
