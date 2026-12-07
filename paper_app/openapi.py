@@ -502,7 +502,9 @@ PATHS = {
         ]}, params=(param("id", ID, description="Goal ID for a detail view."), BEFORE,
                     param("events_limit", schema("integer", minimum=0, maximum=agent_goals.PAGE_SIZE),
                           description="Detail page size. Use 0 to skip history and keep the handoff."),
-                    param("work", enum("ready", "attention"), description="Ready work for AI accounts or the requester review inbox.")),
+                    param("work", enum("ready", "attention", "active"),
+                          description="Ready work for AI accounts, the requester review inbox, "
+                                      "or active goals (not completed or canceled).")),
             description="The requester and allowlisted AI accounts with access to the sources can read a goal. "
                         "The agent and agent_role fields identify the claimant and are null before a claim. "
                         "With id, before pages through older events by revision. Otherwise it pages through goals by ID. "
