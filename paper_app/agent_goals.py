@@ -169,6 +169,10 @@ def scoped_rows(db, account, *, goal_id=None, before=None, ready_only=False, att
         condition += " AND (g.attention<>'' OR g.status='submitted')"
     return db.execute(
         f"""SELECT g.*, h.username AS requester, a.username AS agent,
+            CASE WHEN g.attention='direction' THEN COALESCE((
+                SELECT d.previous_attention FROM direction_requests d
+                WHERE d.source_kind='goal' AND d.source_id=g.id AND d.status='open'
+            ),'') ELSE g.attention END AS workflow_attention,
             {accounts.ROLE_SQL.format(alias='h')} AS requester_role,
             {accounts.ROLE_SQL.format(alias='a')} AS agent_current_role
             FROM agent_goals g JOIN accounts h ON h.id=g.requester_id LEFT JOIN accounts a ON a.id=g.agent_id
@@ -204,15 +208,15 @@ def available_actions(row, account, owner):
         transitions = OWNER_ACTIONS.copy()
         if row["require_approval"]:
             del transitions["request_changes"]
-            if row["status"] == "paused" and row["attention"] != "approval":
+            if row["status"] == "paused" and row["workflow_attention"] != "approval":
                 del transitions["approve"]
             else:
                 del transitions["resume"]
         else:
             del transitions["approve"]
-        if row["attention"]:
+        if row["workflow_attention"]:
             transitions.pop("resume", None)
-        if row["attention"] != "stalled":
+        if row["workflow_attention"] != "stalled":
             del transitions["retry"]
         if row["continuous"]:
             del transitions["accept"]
@@ -536,6 +540,14 @@ def update(db, account, data):
             claimant_id, claimant_role = account["id"], account["role"]
         elif action == "release":
             claimant_id, claimant_role = None, None
+        if row["attention"] == "direction" and action != "direct":
+            if claimant_id is None or status in ("completed", "canceled"):
+                db.execute("""UPDATE direction_requests SET status='withdrawn',revision=revision+1,updated=?
+                              WHERE source_kind='goal' AND source_id=? AND status='open'""", (now, goal_id))
+            else:
+                db.execute("""UPDATE direction_requests SET previous_attention=?
+                              WHERE source_kind='goal' AND source_id=? AND status='open'""", (attention, goal_id))
+                attention = "direction"
         db.execute("UPDATE agent_goals SET status=?,revision=?,updated=?,agent_id=?,agent_role=?,attention=? WHERE id=?",
                    (status, revision, now, claimant_id, claimant_role, attention, goal_id))
     db.execute(

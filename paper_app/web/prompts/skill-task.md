@@ -12,3 +12,9 @@ Use `fields=summary` to omit descriptions and `q=%23N` to search by task number.
   assignee access to referenced records separately.
 - Include the task's `id` and current `revision` when updating it. Assignees
   can update status. Use `closed` once the work is done.
+
+When a human decision is needed, POST `/api/direction-requests` with
+`action: "create"`, `recipient` (the human's @username), `source_kind`,
+`source_id`, and `question`. Include up to five `options` when useful.
+Keep the work blocked and its inbox item unseen until the human answers.
+Read the answer from the `direction` notice in `/api/unseen`.

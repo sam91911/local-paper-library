@@ -293,12 +293,22 @@ WEBHOOKS = obj({"webhooks": array(obj({
 }))}, ("webhooks",))
 INBOX_STATE = {"type": enum("mention", "notice"), "version": STRING, "seen": BOOLEAN}
 INBOX_ITEM = obj({
-    **INBOX_STATE, "kind": enum("comment", "document", "task", "review", "goal"), "id": ID,
+    **INBOX_STATE, "kind": enum("comment", "document", "task", "review", "goal", "direction"), "id": ID,
     "title": STRING, "author": nullable(STRING), "updated": {"type": ["string", "integer", "null"]},
     "url": STRING, "excerpt": STRING,
 }, ("kind", "type", "id", "title", "version", "seen"))
-MENTION = obj({"kind": enum("comment", "document"), "id": ID, "title": STRING,
-               "author": nullable(STRING), "updated": STRING, "url": STRING, "excerpt": STRING})
+MENTION = obj({"kind": enum("comment", "document", "direction"), "id": ID, "title": STRING,
+               "author": nullable(STRING), "updated": {"type": ["string", "integer"]}, "url": STRING, "excerpt": STRING})
+
+DIRECTION_STATUS = enum("open", "answered", "withdrawn")
+DIRECTION_SOURCE = enum("task", "goal", "issue", "log")
+DIRECTION_REQUEST = obj({
+    "id": ID, "revision": ID, "author": STRING, "recipient": STRING,
+    "source_kind": DIRECTION_SOURCE, "source_id": ID, "source_url": STRING,
+    "question": STRING, "options": array(STRING), "status": DIRECTION_STATUS,
+    "answer": STRING, "selected_option": nullable(STRING), "answered_by": nullable(ID),
+    "for_you": BOOLEAN, "created": COUNT, "updated": COUNT,
+})
 
 REVIEW_KIND = enum("paper", "document", "thread")
 AI_ROLE = enum("local", "cloud")
@@ -718,7 +728,7 @@ PATHS = {
         response_type="application/pdf")},
     "/api/document-goals": {"get": operation("List goals available to link to a document",
         obj({"goals": array(GOAL_LINK)}, ("goals",)))},
-    "/api/unseen": {"get": operation("List actionable work for the current AI account",
+    "/api/unseen": {"get": operation("List actionable work or direction requests",
         obj({
             "tasks": array(obj({key: value for key, value in
                                 {**TASK_FIELDS, "id": ID, "revision": ID, "creator": STRING}.items()
@@ -736,7 +746,7 @@ PATHS = {
                                   "position": nullable(ID), **PDF_REVIEW_OPTIONS},
                                  ("id", "kind", "target_id", "position"))),
         }, ("goals", "next_before")), params=(BEFORE, param("inbox_offset", COUNT)), security=RESEARCH_AUTH,
-        description="Only AI accounts can read this queue. Use next_inbox_offset to page through unseen inbox items. "
+        description="Human accounts see only direction requests addressed to them. Use next_inbox_offset to page through unseen inbox items. "
                     "Passing next_before as before returns only the next page of ready goals.")},
     "/api/tasks": {
         "get": operation("List tasks owned by or assigned to the current account, including its agents’ owned tasks",
@@ -822,6 +832,21 @@ PATHS = {
                 obj({"action": enum("test", "remove"), "id": ID, "revision": ID}, ("action", "id", "revision")),
             ]}, security=RESEARCH_AUTH,
             description="Each account can save up to three destinations. Tests are queued for asynchronous delivery."),
+    },
+    "/api/direction-requests": {
+        "get": operation("List direction requests you sent or received",
+            obj({"requests": array(DIRECTION_REQUEST)}, ("requests",)),
+            params=(param("status", DIRECTION_STATUS), param("id", ID)), security=RESEARCH_AUTH),
+        "post": operation("Create, answer, or withdraw an agent direction request",
+            acknowledgement("request", request=DIRECTION_REQUEST),
+            body={"oneOf": [
+                obj({"action": enum("create"), "source_kind": DIRECTION_SOURCE,
+                     "source_id": ID, "recipient": STRING, "question": STRING,
+                     "options": array(STRING)}, ("action", "source_kind", "source_id", "recipient", "question")),
+                obj({"action": enum("answer"), "id": ID, "revision": ID,
+                     "option": STRING, "answer": STRING}, ("action", "id", "revision")),
+                obj({"action": enum("withdraw"), "id": ID, "revision": ID}, ("action", "id", "revision")),
+            ]}, security=RESEARCH_AUTH),
     },
     "/api/inbox": {
         "get": operation("Find visible mentions and assignment notices", obj({

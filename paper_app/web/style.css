@@ -1198,3 +1198,11 @@ textarea[name="doi_refs"] { min-height: 3.5rem; }
   padding: .45rem .65rem;
 }
 #webhook-panel h3 { margin-block-start: 0; }
+#home-directions { margin-block-end: 1.75rem; }
+.direction-author { margin: 0; overflow-wrap: anywhere; }
+.direction-form { margin-block-start: .85rem; }
+.direction-form fieldset { border: 0; margin: 0; min-inline-size: 0; padding: 0; }
+.direction-form textarea { display: block; width: 100%; margin-block-start: .35rem; box-sizing: border-box; }
+.direction-options label { display: flex; align-items: baseline; gap: .5rem; overflow-wrap: anywhere; }
+.direction-form fieldset.direction-options { margin-block-end: .75rem; }
+.direction-form [role="status"]:empty { display: none; }

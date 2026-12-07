@@ -4,7 +4,7 @@ import hashlib
 import re
 from datetime import datetime, timezone
 
-from . import sharing, webhooks
+from . import direction_requests, sharing, webhooks
 
 USERNAME_MENTION = re.compile(r"(?<![A-Za-z0-9_.+@-])@([A-Za-z0-9][A-Za-z0-9_.-]{1,31})(?![A-Za-z0-9_.-])")
 SCHEMA = (
@@ -179,6 +179,8 @@ def notice_items(db, account):
 
 
 def items(db, account, category):
+    yield from (item for item in direction_requests.inbox_items(db, account)
+                if category in ("all", item["type"]))
     if category != "notice":
         yield from mention_items(db, account)
     if category != "mention":
@@ -195,7 +197,7 @@ def time_order(value):
     return value or 0
 
 
-def inbox(db, account, *, state="unseen", category="all", query="", offset=0):
+def inbox(db, account, *, state="unseen", category="all", query="", offset=0, direction_only=False):
     if state not in ("all", "seen", "unseen") or category not in ("all", "mention", "notice"):
         raise ValueError("Choose a valid inbox status and type.")
     if len(query) > 200:
@@ -205,7 +207,8 @@ def inbox(db, account, *, state="unseen", category="all", query="", offset=0):
     )}
     result = []
     query = query.strip().casefold()
-    for item in items(db, account, category):
+    candidates = direction_requests.inbox_items(db, account) if direction_only else items(db, account, category)
+    for item in candidates:
         item["seen"] = seen.get((item["kind"], item["id"])) == item["version"]
         if state != "all" and item["seen"] != (state == "seen"):
             continue
@@ -222,9 +225,9 @@ def inbox(db, account, *, state="unseen", category="all", query="", offset=0):
 def set_seen(db, account, data):
     kind, item_id = data.get("kind"), data.get("id")
     version, seen = data.get("version"), data.get("seen")
-    if kind not in ("comment", "document", "task", "review", "goal") or type(item_id) is not int or type(seen) is not bool:
+    if kind not in ("comment", "document", "task", "review", "goal", "direction") or type(item_id) is not int or type(seen) is not bool:
         raise ValueError("Choose an inbox item and seen status.")
-    category = "mention" if kind in ("comment", "document") else "notice"
+    category = "mention" if kind in ("comment", "document") else "all" if kind == "direction" else "notice"
     match = next((item for item in items(db, account, category) if item["kind"] == kind and item["id"] == item_id), None)
     if match is None:
         raise sharing.AccessDenied

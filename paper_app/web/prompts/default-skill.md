@@ -50,3 +50,9 @@ omit `--once` for continuous presence. If `PAPER_AGENT_CHECK_RESULT` is set,
 use the client's `report-check-result <outcome>` command. Report `empty` after a successful check
 with no eligible work, `connection-failed` if unreachable, or `blocked` for
 access denial or a missing required skill. Stop on authentication denial.
+
+When a human decision is needed, POST `/api/direction-requests` with
+`action: "create"`, `recipient` (the human's @username), `source_kind`,
+`source_id`, and `question`. Include up to five `options` when useful.
+Keep the work blocked and its inbox item unseen until the human answers.
+Read the answer from the `direction` notice in `/api/unseen`.

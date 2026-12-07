@@ -10,6 +10,11 @@
 <!-- workspace-shell -->
 <header class="page-header"><h1>Home</h1></header>
 <main class="page-content" id="workspace-content" tabindex="-1">
+  <section id="home-directions" aria-labelledby="home-directions-title" hidden>
+    <h2 id="home-directions-title">Waiting for your direction</h2>
+    <ul id="home-direction-items" class="experiment-records"></ul>
+  </section>
+  <p id="home-direction-status" role="status" hidden></p>
   <h2>Mentions and notices</h2>
   <form id="inbox-filters" class="account-actions">
     <label>Status <select name="state"><option value="unseen">Unseen</option><option value="seen">Seen</option><option value="all">All history</option></select></label>

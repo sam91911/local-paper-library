@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import database as storage
 from . import git_repos, git_tokens, library_search, mentions, project_browser, project_cache, projects, supervisor, tags
 from . import passkeys
-from . import agent_schedules, compute_tasks, webhooks
+from . import agent_schedules, compute_tasks, direction_requests, webhooks
 from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
 from .pdf import import_pdf, spreadsheet_text
 
@@ -413,6 +413,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Sign in to continue."})
             except storage.ERRORS:
                 self.send_json(500, {"error": "Could not read notification webhooks."})
+        elif route == "/api/direction-requests":
+            self.read_direction_requests(url)
         elif route == "/api/unseen":
             self.read_unseen(url)
         elif route == "/api/agent-goals":
@@ -872,6 +874,25 @@ class Handler(BaseHTTPRequestHandler):
         except storage.ERRORS as error:
             LOG.error("Library search failed (%s)", type(error).__name__)
             self.send_json(500, {"error": "Could not search the library."})
+    def read_direction_requests(self, url):
+        try:
+            params = parse_qs(url.query, keep_blank_values=True)
+            request_id = skills.query_id(params["id"][0]) if "id" in params else None
+            status = params.get("status", [None])[0]
+            with library.connect(self.server.database) as db:
+                storage.begin(db)
+                requests = direction_requests.read(db, self.require_account(db), status, request_id=request_id)
+            if request_id is not None and not requests:
+                self.send_json(404, {"error": "Direction request unavailable."})
+            else:
+                self.send_json(200, {"requests": requests})
+        except accounts.SignInRequired:
+            self.send_json(401, {"error": "Sign in to continue."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except storage.ERRORS as error:
+            LOG.error("Direction request read failed (%s)", type(error).__name__)
+            self.send_json(500, {"error": "Could not read direction requests."})
 
     def read_unseen(self, url):
         try:
@@ -882,7 +903,11 @@ class Handler(BaseHTTPRequestHandler):
                 storage.begin(db)
                 account = self.require_account(db)
                 if account["role"] not in reviews.AI_ROLES:
-                    raise sharing.AccessDenied
+                    inbox = mentions.inbox(db, account, offset=inbox_offset, direction_only=True)
+                    self.send_json(200, {"goals": [], "next_before": None, "mentions": inbox["items"],
+                                         "next_inbox_offset": inbox["next_offset"], "notices": [],
+                                         "tasks": [], "reviews": []})
+                    return
                 ready = agent_goals.read(db, account, before=before, ready_only=True)
                 data = {
                     "goals": [{key: goal[key] for key in ("id", "status", "updated", "actions")}
@@ -1336,6 +1361,8 @@ class Handler(BaseHTTPRequestHandler):
             return activity.write_issue(db, self.require_account(db), data)
         if self.path == "/api/webhooks":
             return webhooks.update(db, self.require_account(db), data)
+        if self.path == "/api/direction-requests":
+            return direction_requests.update(db, self.require_account(db), data)
         if self.path == "/api/inbox":
             return mentions.set_seen(db, self.require_account(db), data)
         if self.path == "/api/tasks":

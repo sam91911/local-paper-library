@@ -32,3 +32,9 @@
   records a round and the requester decides when to finish.
 
 Record progress and completion in Logs. Link any evidence synthesis and include supported evidence IDs in the submission.
+
+When a human decision is needed, POST `/api/direction-requests` with
+`action: "create"`, `recipient` (the human's @username), `source_kind`,
+`source_id`, and `question`. Include up to five `options` when useful.
+Keep the work blocked and its inbox item unseen until the human answers.
+Read the answer from the `direction` notice in `/api/unseen`.

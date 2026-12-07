@@ -32,7 +32,7 @@ class AgentGoalTests(unittest.TestCase):
     def test_unseen_filters_tasks_and_paginates_ready_goals(self):
         route = "/api/unseen"
         self.api(route, user=None, expected=401)
-        self.api(route, expected=403)
+        self.assertEqual(self.api(route)["mentions"], [])
         mine = self.api("/api/tasks", data={"title": "Assigned", "assignee": "worker"})["id"]
         note = self.api("/api/tasks", user="worker", data={"title": "Own note"})["id"]
         self.api("/api/tasks", data={"title": "Closed", "assignee": "worker", "status": "closed"})
