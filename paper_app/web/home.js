@@ -237,7 +237,7 @@
       if (!focused) {
         const {requests: match} = await api(`direction-requests?id=${focusDirection}`);
         const history = document.createElement("ul");
-        history.className = "list compact";
+        history.className = "list compact dashboard-wide";
         history.setAttribute("aria-label", "Direction request");
         focused = directionRow(match[0]);
         history.append(focused);
