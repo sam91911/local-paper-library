@@ -115,7 +115,7 @@ class SkillAPITests(unittest.TestCase):
         builtin, *workflows, selected = menu["skills"]
         self.assertEqual({item["id"] for item in workflows}, {
             "comment", "commit", "merge", "task", "project", "project-issue", "experiment",
-            "physical-experiment", "write-skill", "write-news", "review", "write-logs", "metrics", "goal",
+            "physical-experiment", "write-skill", "write-news", "review", "write-logs", "metrics", "goal", "skill-code",
         })
         self.assertTrue(all(item["description"] and "markdown" not in item for item in workflows))
         for item in workflows:

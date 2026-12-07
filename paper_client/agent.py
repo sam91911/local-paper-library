@@ -278,6 +278,22 @@ def register(identity, username, url):
     }))["account"]
 
 
+def run_skill(client, skill_id, value, *, revision=None):
+    if revision is None:
+        skill = client.get_json(f"/api/skills/{skill_id}")["skill"]
+        revision = skill["revision"]
+    queued = json.loads(client.request("/api/skill-runs",
+                                      {"skill_id": skill_id, "revision": revision, "input": value}))
+    run_id = queued["id"]
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
+        run = json.loads(client.request(f"/api/skill-runs?id={run_id}", limit=24 * 1024 * 1024))
+        if run["status"] not in ("queued", "running"):
+            return run
+        time.sleep(1)
+    raise ValueError(f"Stopped waiting for skill run {run_id}. Read it with /api/skill-runs?id={run_id}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -288,6 +304,11 @@ def main():
     request.add_argument("--identity", type=Path, required=True)
     request.add_argument("route", help="Path and optional query, such as /api/account")
     request.add_argument("--json-stdin", action="store_true", help="Read a JSON request body from stdin and send POST")
+    skill = commands.add_parser("skill-run", help="Run an approved code skill and wait for its result")
+    skill.add_argument("skill_id", type=int)
+    skill.add_argument("--identity", type=Path, required=True)
+    skill.add_argument("--input-json", choices=("-",), required=True, help="Read JSON from standard input")
+    skill.add_argument("--revision", type=int)
     paper = commands.add_parser("import-paper", help="Fetch a public HTTPS PDF and upload it to your library")
     paper.add_argument("--identity", type=Path, required=True)
     paper.add_argument("--url", required=True, help="Direct public HTTPS PDF URL")
@@ -326,6 +347,10 @@ def main():
             url = getpass.getpass("One-time registration URL: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
             account = register(args.identity.expanduser(), args.username, url)
             print(f"Registered {account['username']} ({account['role']}).")
+        elif args.command == "skill-run":
+            client = AgentClient.from_identity(args.identity.expanduser())
+            value = json.loads(sys.stdin.read(128 * 1024 + 1))
+            print(json.dumps(run_skill(client, args.skill_id, value, revision=args.revision)))
         elif args.command == "import-paper":
             client = AgentClient.from_identity(args.identity.expanduser())
             print(json.dumps(import_paper(client, args.url, args.filename, args.recipient, audience=args.audience)))

@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import database as storage
-from . import accounts, document_context, experiments, findings, goals, google_signin, mentions, metrics, sharing, skills, tags, tasks, tools_catalog
+from . import accounts, document_context, experiments, findings, goals, google_signin, mentions, metrics, sharing, skill_code, skills, tags, tasks, tools_catalog
 
 FIELDS = ("paper", "page", "metric", "value", "unit", "conditions", "evidence")
 METADATA = ("doi", "title", "authors", "year", "venue", "publisher", "source")
@@ -118,7 +118,7 @@ def initialize(path):
             return
         db.executescript(SCHEMA + COMMENT_SCHEMA.format(table="comments") + accounts.SCHEMA
                          + sharing.SCHEMA + google_signin.SCHEMA + experiments.SCHEMA + tools_catalog.SCHEMA
-                         + skills.SCHEMA + tasks.SCHEMA + reviews.SCHEMA + ai_accounts.SCHEMA + human_keys.SCHEMA
+                         + skills.SCHEMA + skill_code.SCHEMA + tasks.SCHEMA + reviews.SCHEMA + ai_accounts.SCHEMA + human_keys.SCHEMA
                          + passkeys.SCHEMA + compute_tasks.SCHEMA + git_ssh.SCHEMA)
         # Existing comments have a mandatory paper_id. Rebuild with the same IDs
         # so authors, grants, reply links, and anchors survive the migration.

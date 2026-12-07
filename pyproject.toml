@@ -7,7 +7,7 @@ name = "local-paper-library"
 version = "0.3.1"
 description = "A local paper library and research discussion server"
 requires-python = ">=3.11"
-dependencies = ["cryptography>=40", "webauthn>=2.2,<3"]
+dependencies = ["cryptography>=40", "webauthn>=2.2,<3", "jsonschema>=4.10,<5"]
 
 [project.optional-dependencies]
 google = ["google-auth[requests]>=2,<3"]

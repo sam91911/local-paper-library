@@ -267,7 +267,8 @@ SCHEMAS = {
                                              "sha256": nullable(STRING), "size": nullable(COUNT)})),
     }, ("id", "title", "kind", "versions")),
     "SkillSummary": obj(SKILL_SUMMARY, SKILL_SUMMARY),
-    "Skill": obj({**SKILL_SUMMARY, "markdown": SKILL_MARKDOWN, "recipients": RECIPIENTS, "can_manage": BOOLEAN},
+    "Skill": obj({**SKILL_SUMMARY, "markdown": SKILL_MARKDOWN, "recipients": RECIPIENTS, "can_manage": BOOLEAN, "has_code": BOOLEAN,
+                  "latest_code_revision": ID},
                  (*SKILL_SUMMARY, "markdown")),
 }
 
@@ -286,6 +287,20 @@ DEFAULT_SKILL_DETAIL = obj({"skill": obj({
     "id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,
     "tags": array(STRING), "revision": ID, "can_manage": BOOLEAN,
 })}, ("skill",))
+CODE_REVISION = {"skill_id": ID, "revision": ID}
+CODE_LIMITS = obj({name: ID for name in ("cpu_millis", "memory_mib", "seconds", "output_mib", "pids", "tmp_mib")})
+CODE_MANIFEST = obj({
+    "runtime": STRING, "format": enum("executable", "zip", "tar"), "entrypoint": array(STRING),
+    "input_schema": {"type": ["object", "boolean"]}, "limits": CODE_LIMITS,
+}, ("runtime", "format", "entrypoint", "input_schema"))
+CODE_HASH = schema("string", pattern="^[0-9a-f]{64}$")
+CODE_DETAIL = obj({**CODE_REVISION, "sha256": CODE_HASH, "manifest": CODE_MANIFEST,
+                   "approval": enum("pending", "approved", "revoked"), "approver": nullable(STRING),
+                   "can_approve": BOOLEAN, "bundle": schema("string", contentEncoding="base64"), "run_counts": obj()},
+                  (*CODE_REVISION, "sha256", "manifest", "approval", "approver"))
+RUN_STATE = enum("queued", "running", "succeeded", "failed", "timed_out", "killed")
+RUN_DETAIL = obj({"id": ID, **CODE_REVISION, "status": RUN_STATE, "input": {}, "result": obj(),
+                  "created_at": COUNT}, ("id", *CODE_REVISION, "status", "input", "result", "created_at"))
 INBOX_STATE = {"type": enum("mention", "notice"), "version": STRING, "seen": BOOLEAN}
 INBOX_ITEM = obj({
     **INBOX_STATE, "kind": enum("comment", "document", "task", "review", "goal"), "id": ID,
@@ -939,6 +954,32 @@ PATHS = {
                             "Paper reviews accept an inclusive position–end_page range or whole_pdf with no positions. "
                             "Set source_format to text to let the assigned agent fetch extracted text. Set post to true to share a completed review as a comment with the requester."),
     },
+    "/api/skill-code": {
+        "get": operation("Read code revision metadata, approval and optional review bundle", CODE_DETAIL,
+                         params=(param("skill_id", ID, required=True), param("revision", ID, required=True),
+                                 param("download", enum("1"))), security=RESEARCH_AUTH),
+        "post": operation("Publish or approve a code-skill revision, or revoke an approval", CODE_DETAIL,
+                          body={"oneOf": [
+                              obj({"action": enum("publish"), **CODE_REVISION, "manifest": CODE_MANIFEST,
+                                   "bundle": schema("string", contentEncoding="base64")},
+                                  ("action", *CODE_REVISION, "manifest", "bundle")),
+                              obj({"action": enum("approve", "revoke"), **CODE_REVISION, "sha256": CODE_HASH},
+                                  ("action", *CODE_REVISION, "sha256")),
+                          ]}, security=RESEARCH_AUTH),
+    },
+    "/api/skill-runs": {
+        "get": operation("Read a caller-owned run by ID or list the caller's history for a skill",
+                         {"oneOf": [RUN_DETAIL, obj({"runs": array(obj({"id": ID, "revision": ID,
+                                                                      "status": RUN_STATE, "created_at": COUNT})),
+                                                     "next_before": nullable(ID)}, ("runs", "next_before"))]},
+                         params=(param("id", ID), param("skill_id", ID), param("before", ID)), security=RESEARCH_AUTH),
+        "post": operation("Queue a code skill run or cancel an existing run",
+                          {"oneOf": [RUN_DETAIL, obj({"id": ID, "status": RUN_STATE}, ("id", "status"))]},
+                          body={"oneOf": [
+                              obj({**CODE_REVISION, "input": {}}, (*CODE_REVISION, "input")),
+                              obj({"action": enum("cancel"), "id": ID}, ("action", "id")),
+                          ]}, security=RESEARCH_AUTH),
+    },
     "/api/skills/default": {
         "get": operation("Fetch the editable default skill", DEFAULT_SKILL_DETAIL, security=RESEARCH_AUTH),
         "post": operation("Update the default skill as a trusted human", DEFAULT_SKILL_DETAIL,
@@ -969,6 +1010,10 @@ PATHS = {
         params=(param("skill_id", {"oneOf": [ID, STRING]}, location="path", required=True),))},
 }
 
+
+PATHS["/api/skill-runs"]["post"]["responses"]["503"] = {
+    "description": "Code execution is disabled or the configured sandbox is unavailable", **media(ref("Error"))
+}
 
 for image_type in ("image/jpeg", "image/gif", "image/webp"):
     PATHS["/api/project-image"]["get"]["responses"]["200"]["content"][image_type] = {"schema": BINARY}
