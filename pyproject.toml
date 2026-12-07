@@ -12,6 +12,7 @@ dependencies = ["cryptography>=40", "webauthn>=2.2,<3", "jsonschema>=4.10,<5"]
 [project.optional-dependencies]
 google = ["google-auth[requests]>=2,<3"]
 postgres = ["psycopg[binary]>=3.2,<4"]
+discord = ["discord.py>=2.5,<3"]
 
 [tool.setuptools.packages.find]
 include = ["paper_app*", "paper_client*"]

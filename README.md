@@ -33,6 +33,7 @@ In **Papers**, import a PDF or add a reference from a DOI or publication link. U
 | [Research workflow and metrics](docs/research.md) | [研究流程與指標](docs/research.md) |
 | [AI reviews and HTTP API](docs/ai-api.md) | [AI 審閱與 HTTP API](docs/ai-api.md) |
 | [Git and discussions](docs/git-and-discussions.md) | [Git 與討論](docs/git-and-discussions.md) |
+| [Discord bridge](docs/discord-bridge.md) | [Discord 橋接](docs/discord-bridge.md) |
 | [Storage, migration, and backup](docs/storage.md) | [儲存、移轉與備份](docs/storage.md) |
 | [Development and checks](docs/development.md) | [開發與檢查](docs/development.md) |
 | [VS Code extension](vscode-extension/README.md) | [VS Code 擴充功能](vscode-extension/README.md) |
