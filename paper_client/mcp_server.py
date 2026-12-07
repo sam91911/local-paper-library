@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
-from .agent import AgentClient
+from .agent import AgentClient, run_skill
 from .review import LibraryError
 
 
@@ -38,6 +38,9 @@ TOOLS = {
     "read_comments": ("Read a page of comments visible to the enrolled account.", {
         "paper_id": ID, "before": ID,
     }, ("paper_id",)),
+    "run_skill": ("Run an approved code skill with the supplied JSON input and wait for the result.", {
+        "skill_id": ID, "revision": ID, "input": {},
+    }, ("skill_id", "input")),
     "post_comment": ("Post a comment as the enrolled account. The default audience is owner only.", {
         "paper_id": ID, "parent_id": ID, "body": {"type": "string", "maxLength": 20000},
         "audience": {"type": "string", "enum": ["owner", "users", "local", "all"]},
@@ -104,7 +107,7 @@ def tool_specs(allow_comments, allow_writes=False):
             "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties,
                             "required": list(required), "additionalProperties": False},
-            "annotations": {"readOnlyHint": name not in {*WRITE_ROUTES, "post_comment", "check_in"},
+            "annotations": {"readOnlyHint": name not in {*WRITE_ROUTES, "post_comment", "check_in", "run_skill"},
                             "openWorldHint": False},
         }
         for name, (description, properties, required) in enabled_tools(allow_comments, allow_writes).items()
@@ -112,6 +115,8 @@ def tool_specs(allow_comments, allow_writes=False):
 
 
 def valid_argument(value, schema):
+    if schema == {}:
+        return True
     if "anyOf" in schema:
         return any(valid_argument(value, option) for option in schema["anyOf"])
     kind = schema["type"]
@@ -142,6 +147,8 @@ def call_tool(client, name, args, allow_comments, allow_writes=False):
     for key, value in args.items():
         if not valid_argument(value, properties[key]):
             raise ValueError(f"Invalid argument {key}.")
+    if name == "run_skill":
+        return run_skill(client, args["skill_id"], args["input"], revision=args.get("revision"))
     if name == "search_papers":
         query = urlencode({"q": args.get("query", ""), "page": args.get("page", 1)})
         return client.get_json(f"/api/paper-catalog?{query}")

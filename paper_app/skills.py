@@ -48,6 +48,7 @@ DEFAULT_SKILL = {
     "revision": 1,
 }
 BUILTIN_SKILLS = {
+    "skill-code": ("Publish and run code skills", "Attach code, review a pinned revision, or run it in a sandbox."),
     "comment": ("Read and write comments", "Inspect a thread, respond to a mention, and cite sources."),
     "commit": ("Prepare a Git commit", "Review changes, run tests, and record a commit SHA."),
     "merge": ("Merge project branches", "Check authorization and branch tips, verify and publish a merge."),

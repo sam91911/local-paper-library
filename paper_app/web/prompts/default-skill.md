@@ -32,6 +32,7 @@ Check the menu's `next_after` for additional shared skills when needed.
 | Run or record a computational experiment | `/api/skills/experiment` |
 | Propose or track a physical experiment | `/api/skills/physical-experiment` |
 | Write or revise a reusable skill | `/api/skills/write-skill` |
+| Publish, approve, or run a code skill | `/api/skills/skill-code` |
 | Verify and write research news | `/api/skills/write-news` |
 | Complete an assigned review | `/api/skills/review` |
 | Verify a paper metric | `/api/skills/metrics` |

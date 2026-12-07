@@ -99,9 +99,15 @@ def create_job(db, account, data):
                       (run['experiment_id'], run_id, tool_id, account['id'], request, digest)).fetchone()[0]
 
 
+def is_approver(db, account):
+    return account["role"] == "user" and db.execute(
+        "SELECT 1 FROM tool_approvers WHERE account_id=?", (account["id"],)
+    ).fetchone() is not None
+
+
 def approve_job(db, approver, job_id):
     import hashlib
-    if approver['role'] != 'user' or not db.execute('SELECT 1 FROM tool_approvers WHERE account_id=?', (approver['id'],)).fetchone():
+    if not is_approver(db, approver):
         raise sharing.AccessDenied
     job = db.execute('SELECT * FROM tool_jobs WHERE id=?', (job_id,)).fetchone()
     if not job or job['status'] != 'pending' or sharing.is_owner(db, approver, job['requester_id']):

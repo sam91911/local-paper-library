@@ -30,7 +30,7 @@ from . import database as storage
 from . import git_repos, git_tokens, library_search, mentions, project_browser, project_cache, projects, supervisor, tags
 from . import passkeys
 from . import agent_schedules, compute_tasks, direction_requests, webhooks
-from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skills, tasks, tools_catalog
+from . import account_routes, accounts, activity, admin_console, agent_goals, ai_accounts, client_distribution, comment_routes, crossref, document_context, document_routes, experiment_routes, experiments, findings, git_ssh, goals, google_signin, human_keys, library, metadata_sync, openapi, paper_routes, pdf, reviews, sharing, skill_code, skill_worker, skills, tasks, tools_catalog
 from .pdf import import_pdf, spreadsheet_text
 
 WEB_ROOT = Path(__file__).resolve().with_name("web")
@@ -534,6 +534,8 @@ class Handler(BaseHTTPRequestHandler):
             self.read_account_avatar()
         elif route in ("/api/reviews", "/api/review-agents"):
             self.read_reviews(url)
+        elif route in (skill_code.BUNDLES, skill_code.RUNS):
+            self.read_skill_code(url)
         elif route == "/api/skills" or route.startswith("/api/skills/"):
             self.read_skills(url)
         elif route in ASSETS:
@@ -1066,6 +1068,12 @@ class Handler(BaseHTTPRequestHandler):
                     skill = skills.builtin_detail(key)
                     if skill is None:
                         skill = skills.detail(db, account, skills.query_id(key))
+                    if type(skill["id"]) is int and not skill["archived"]:
+                        latest = db.execute("SELECT revision FROM skill_code_revisions WHERE skill_id=? "
+                                            "ORDER BY revision DESC LIMIT 1", (skill["id"],)).fetchone()
+                        if latest:
+                            skill["has_code"] = latest["revision"] == skill["revision"]
+                            skill["latest_code_revision"] = latest["revision"]
                     data = {"skill": skill}
             self.send_json(200, data)
         except accounts.SignInRequired:
@@ -1077,6 +1085,31 @@ class Handler(BaseHTTPRequestHandler):
         except storage.ERRORS as error:
             LOG.error("Skill read failed (%s)", type(error).__name__)
             self.send_json(500, {"error": "Could not read skills."})
+
+    def read_skill_code(self, url):
+        params = {key: values[0] for key, values in parse_qs(url.query).items()}
+        try:
+            with library.connect(self.server.database) as db:
+                storage.begin(db)
+                account = self.require_account(db)
+                if url.path == skill_code.BUNDLES:
+                    data = skill_code.describe(db, account, params, include_bundle=params.get("download") == "1")
+                elif "id" in params:
+                    data = skill_code.get_run(db, account, skills.query_id(params["id"]))
+                else:
+                    data = skill_code.list_runs(db, account, skills.query_id(params.get("skill_id", "")),
+                                                skills.query_id(params.get("before", str(skills.MAX_ID))))
+            self.send_json(200, data)
+        except accounts.SignInRequired:
+            self.send_json(401, {"error": "Sign in to continue."})
+        except sharing.AccessDenied:
+            self.send_json(403, {"error": "Only the owner or an eligible approver can download this bundle."})
+        except LookupError as error:
+            self.send_json(404, {"error": str(error)})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except storage.ERRORS:
+            self.send_json(500, {"error": "Could not read the code skill."})
 
     def do_POST(self):
         if not self.origin_allowed():
@@ -1100,8 +1133,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1_300_000:
+            limit = skill_code.MAX_UPLOAD if self.path == skill_code.BUNDLES else 1_300_000
+            if not 0 < size <= limit:
                 raise ValueError("Invalid request size")
+            if self.path == skill_code.BUNDLES:
+                with library.connect(self.server.database) as db:
+                    self.require_account(db)
+                self.connection.settimeout(60)
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object")
@@ -1173,7 +1211,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": "This item is unavailable or requires owner access."})
         except accounts.CommentAccessDenied:
             self.send_json(403, {"error": "Only the account that posted this comment can change it."})
-        except (ValueError, KeyError, OverflowError) as error:
+        except skill_code.Unavailable as error:
+            self.send_json(503, {"error": str(error)})
+        except (ValueError, KeyError, OverflowError, RecursionError, TimeoutError) as error:
             self.send_json(400, {"error": str(error)})
         except storage.INTEGRITY_ERRORS:
             message = ("That email address is already in use." if self.path == "/api/account/profile"
@@ -1185,7 +1225,8 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as error:
             self.send_json(502, {"error": str(error)})
         except LookupError:
-            errors = {"/api/skills": "Skill unavailable.", "/api/reviews": "Review unavailable.",
+            errors = {skill_code.BUNDLES: "Skill or code revision unavailable.",
+                      skill_code.RUNS: "Skill or run unavailable.", "/api/skills": "Skill unavailable.", "/api/reviews": "Review unavailable.",
                       "/api/agent-goals": "Agent goal unavailable.", "/api/agent-schedules": "Agent or run unavailable.", "/api/ai/invitations": "AI invitation or account unavailable.",
                       "/api/ai/deactivate": "AI account unavailable.", "/api/ai/goal-delegates": "AI account unavailable.",
                       "/api/human-invitations": "Human invitation unavailable.",
@@ -1351,6 +1392,22 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "withdraw":
                 return reviews.withdraw(db, account, data)
             raise ValueError("Choose create, complete, or withdraw.")
+        if self.path in (skill_code.BUNDLES, skill_code.RUNS):
+            account = self.require_account(db)
+            config = getattr(self.server, "skill_code_config", skill_code.Config())
+            action = data.get("action")
+            if self.path == skill_code.BUNDLES:
+                if action == "publish":
+                    return skill_code.publish(db, account, data, config)
+                if action in ("approve", "revoke"):
+                    return skill_code.approve(db, account, data, revoke=action == "revoke")
+                raise ValueError("Choose publish, approve or revoke.")
+            if action == "cancel":
+                return skill_code.cancel(db, account, skills.query_id(str(data.get("id", ""))))
+            if action is not None:
+                raise ValueError("Choose cancel or submit a new run.")
+            return skill_code.enqueue(db, account, data, config,
+                                     ready=getattr(self.server, "skill_code_ready", True))
         if self.path == "/api/skills/default":
             return {"skill": skills.save_default(db, self.require_account(db), data)}
         if self.path == "/api/skills":
@@ -1440,11 +1497,21 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
             signal.signal(signal.SIGTERM, drain)
             signal.signal(signal.SIGINT, drain)
         stop = Event()
+        server.skill_code_config = skill_code.Config.from_environment()
         worker = Thread(target=metadata_sync.run, args=(database, stop), daemon=True)
         worker.start()
         webhook_worker = Thread(target=webhooks.run, args=(
             database, external_url or f"http://127.0.0.1:{server.server_port}", stop), daemon=True)
         webhook_worker.start()
+        code_worker = None
+        if server.skill_code_config.enabled:
+            server.skill_code_ready = skill_worker.available()
+            if server.skill_code_ready:
+                code_worker = Thread(target=skill_worker.worker, args=(database, stop, server.skill_code_config),
+                                     daemon=True)
+                code_worker.start()
+            else:
+                LOG.warning("Code skills enabled but rootless Podman with resource controllers is unavailable")
         if external_url:
             print(f"Public Paper Library at {external_url}/ via reverse proxy.", flush=True)
         print(f"Paper library at http://127.0.0.1:{server.server_port}/", flush=True)
@@ -1469,6 +1536,8 @@ def serve(database, port, external_url=None, *, interactive=False, invite_only=F
             pass
         finally:
             stop.set()
+            if code_worker:
+                code_worker.join(timeout=8)
     if worker_fds:
         worker.join()
         webhook_worker.join(timeout=5)

@@ -35,7 +35,30 @@
         <h2 id="skill-title" tabindex="-1"></h2>
         <p id="skill-description"></p>
         <p id="skill-meta"></p>
-        <pre id="skill-markdown" class="skill-markdown"></pre>
+        <div id="skill-tabs" role="tablist" aria-label="Skill detail" hidden>
+          <button id="skill-markdown-tab" type="button" role="tab" aria-selected="true" aria-controls="skill-markdown-panel">Markdown</button>
+          <button id="skill-code-tab" class="secondary" type="button" role="tab" aria-selected="false" aria-controls="skill-code-panel" tabindex="-1">Code</button>
+        </div>
+        <div id="skill-markdown-panel" role="tabpanel" aria-labelledby="skill-markdown-tab">
+          <pre id="skill-markdown" class="skill-markdown"></pre>
+        </div>
+        <div id="skill-code-panel" role="tabpanel" aria-labelledby="skill-code-tab" hidden>
+          <p id="skill-code-status" role="status"></p>
+          <div id="skill-code-revision"></div>
+          <form id="skill-code-run" class="skill-form" hidden></form>
+          <details id="skill-code-publish" hidden>
+            <summary>Attach a code bundle</summary>
+            <form id="skill-code-upload" class="skill-form">
+              <label>Bundle <input name="bundle" type="file" required></label>
+              <label>Manifest JSON <textarea name="manifest" required rows="8"></textarea></label>
+              <button>Publish new code revision</button>
+            </form>
+          </details>
+          <h3>My run history</h3>
+          <ul id="skill-run-history"></ul>
+          <button type="button" id="skill-run-more" hidden>Load older runs</button>
+          <section id="skill-run-detail" aria-live="polite"></section>
+        </div>
       </section>
       <section id="skill-editor" class="focus-detail" aria-labelledby="skill-editor-title" hidden>
         <h2 id="skill-editor-title">New skill</h2>
