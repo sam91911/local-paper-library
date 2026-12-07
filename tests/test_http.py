@@ -69,6 +69,56 @@ class HttpTests(unittest.TestCase):
     def get(self, route, auth=True):
         return self.request(route, auth)
 
+    def test_search_filters_private_documents_and_tasks(self):
+        with library.connect(self.db) as db:
+            other = accounts.create_account(db, "other", "example password", "member")
+            db.executemany("INSERT INTO documents(owner_id,audience,title,markdown) VALUES (?,?,?,?)", [
+                (1, "owner", "My document", "Search needle %_ in the body"),
+                (other, "owner", "Hidden document", "Search needle %_ in the body"),
+                (other, "all", "Shared document", "Search needle %_ in the body"),
+            ])
+            db.executemany("INSERT INTO tasks(owner_id,assignee_id,title,description) VALUES (?,?,?,?)", [
+                (1, None, "My task", "Search needle %_ in the body"),
+                (other, None, "Hidden task", "Search needle %_ in the body"),
+                (other, 1, "Assigned task", "Search needle %_ in the body"),
+            ])
+        status, body = self.get("/api/search?q=needle+%25_")
+        self.assertEqual(status, 200)
+        results = json.loads(body)["results"]
+        self.assertEqual({result["title"] for result in results},
+                         {"My document", "Shared document", "My task", "Assigned task"})
+        self.assertTrue(all("needle %_" in item["snippet"] for item in results))
+        self.assertTrue(all(item["url"].startswith(("/documents?document=", "/tasks?task=")) for item in results))
+        self.assertEqual(json.loads(self.get("/api/search?q=%25X")[1])["results"], [])
+        self.assertEqual(json.loads(self.get("/api/search?q=needle", auth=False)[1])["results"], [])
+        self.assertEqual(self.get("/api/search?q=%00")[0], 400)
+        self.assertEqual(self.get("/api/search?q=a&q=b")[0], 400)
+
+    def test_search_results_keep_project_and_personal_log_access(self):
+        with library.connect(self.db) as db:
+            other = accounts.create_account(db, "other", "example password", "member")
+            db.executemany("INSERT INTO projects(id,owner_id,title,description,refs,pack) VALUES (?,?,?,'','{}',?)",
+                           [(10, other, "Shared project", b""), (11, other, "Private project", b"")])
+            db.execute("INSERT INTO project_members VALUES (10,1,'read')")
+            db.executemany("INSERT INTO activity_logs(author_id,project_id,title,body) VALUES (?,?,?,?)", [
+                (1, None, "Personal Log", "Results of calibration"),
+                (other, None, "Other Log", "Results of calibration"),
+                (other, 10, "Shared Log", "Results of calibration"),
+                (other, 11, "Private Project Log", "Results of calibration"),
+            ])
+            db.executemany("INSERT INTO project_issues(project_id,author_id,title,body) VALUES (?,?,?,?)", [
+                (10, other, "Shared issue", "Calibration failed"),
+                (11, other, "Private issue", "Calibration failed"),
+            ])
+            db.execute("UPDATE papers SET title='Calibration fixture' WHERE id=?", (self.papers[0],))
+        status, body = self.get("/api/search?q=calibration")
+        self.assertEqual(status, 200)
+        results = {item["title"]: item for item in json.loads(body)["results"]}
+        self.assertEqual(set(results), {"Calibration fixture", "Personal Log", "Shared Log", "Shared issue"})
+        self.assertEqual(results["Calibration fixture"]["url"], f"/papers?paper={self.papers[0]}")
+        self.assertIn("project_id=10", results["Shared Log"]["url"])
+        self.assertIn("project_id=10", results["Shared issue"]["url"])
+
     def test_compact_openapi_index_and_slices(self):
         route = "/api/openapi.json"
         status, index = self.get(route + "?index=1", auth=False)
