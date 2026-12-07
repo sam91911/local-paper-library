@@ -189,10 +189,59 @@ class CoreTests(BridgeTestCase):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
 
-    def test_poll_stops_at_page_cap(self):
-        core = self.core({"/api/unseen": dict(UNSEEN, next_inbox_offset=50)})
+    def test_poll_stops_when_a_cursor_does_not_advance(self):
+        core = self.core({"/api/unseen": dict(UNSEEN, next_before=10, next_inbox_offset=50)})
         core.pending_posts()
-        self.assertEqual(len(core.client.calls), discord_bridge.MAX_UNSEEN_PAGES)
+        routes = [route for route, _ in core.client.calls]
+        self.assertEqual(routes, ["/api/unseen", "/api/unseen?before=10", "/api/unseen?inbox_offset=50"])
+
+    def test_poll_reaches_pages_past_twenty_while_earlier_items_stay_unseen(self):
+        page_size, total = 50, 1001
+        mentions = [dict(UNSEEN["mentions"][0], id=1000 + index) for index in range(total)]
+        goals = [{"id": index + 1, "status": "assigned", "updated": index + 1, "actions": ["start"]}
+                 for index in range(total)]
+        goals.reverse()
+
+        def goal_page(start):
+            chunk = goals[start:start + page_size]
+            more = start + page_size < total
+            return chunk, (chunk[-1]["id"] if more else None)
+
+        def inbox_page(start):
+            more = start + page_size < total
+            return mentions[start:start + page_size], (start + page_size if more else None)
+
+        first_goals, first_before = goal_page(0)
+        first_mentions, first_offset = inbox_page(0)
+        responses = {"/api/unseen": {"goals": first_goals, "tasks": [], "reviews": [], "mentions": first_mentions,
+                                     "notices": [], "next_before": first_before, "next_inbox_offset": first_offset}}
+        for start in range(page_size, total, page_size):
+            chunk, before = goal_page(start)
+            responses[f"/api/unseen?before={goals[start - 1]['id']}"] = {"goals": chunk, "next_before": before}
+            chunk, offset = inbox_page(start)
+            responses[f"/api/unseen?inbox_offset={start}"] = {"mentions": chunk, "notices": [],
+                                                              "next_inbox_offset": offset}
+        core = self.core(responses)
+        posts = core.pending_posts()
+        self.assertEqual(len(posts), 2 * total)
+        routes = [route for route, _ in core.client.calls]
+        self.assertIn("/api/unseen?inbox_offset=1000", routes)
+        self.assertIn("/api/unseen?before=2", routes)
+        for index, (key, _text, target) in enumerate(posts[:-1]):
+            core.state.record(key, 10_000 + index, target)
+        core.state = discord_bridge.BridgeState(self.directory / "state.json")
+        self.assertEqual([key for key, _, _ in core.pending_posts()], [posts[-1][0]])
+        self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
+
+    def test_posted_keys_are_forgotten_once_items_leave_the_queue(self):
+        core = self.core({"/api/unseen": UNSEEN})
+        for index, (key, _text, target) in enumerate(core.pending_posts()):
+            core.state.record(key, 900 + index, target)
+        self.assertEqual(len(core.state.posted), 3)
+        core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[])
+        self.assertEqual(core.pending_posts(), [])
+        reloaded = discord_bridge.BridgeState(self.directory / "state.json")
+        self.assertEqual(sorted(reloaded.posted), ["goal::10:1796602198", "task::109:2"])
 
     def test_outbound_channel_must_be_in_configured_guild(self):
         inside = SimpleNamespace(guild=SimpleNamespace(id=GUILD))

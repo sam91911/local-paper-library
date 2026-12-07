@@ -24,9 +24,7 @@ MESSAGE_LIMIT = 2000
 TITLE_LIMIT = 160
 COMMENT_LIMIT = 4000
 SEARCH_LIMIT = 160
-POSTED_LIMIT = 2000
 REPLY_TARGET_LIMIT = 500
-MAX_UNSEEN_PAGES = 20
 DISCORD_ID = re.compile(r"[0-9]{15,22}")
 USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,31}")
 
@@ -95,7 +93,7 @@ class BridgeState:
         except (OSError, ValueError) as error:
             raise ConfigError(f"Could not read the bridge state file {self.path}: {error}") from error
         if isinstance(data.get("posted"), list):
-            self.posted = [key for key in data["posted"] if isinstance(key, str)][-POSTED_LIMIT:]
+            self.posted = [key for key in data["posted"] if isinstance(key, str)]
         if isinstance(data.get("targets"), dict):
             self.targets = {str(key): value for key, value in data["targets"].items() if isinstance(value, dict)}
         self._known = set(self.posted)
@@ -104,13 +102,22 @@ class BridgeState:
         return key in self._known
 
     def record(self, key, message_id, target):
-        self.posted = (self.posted + [key])[-POSTED_LIMIT:]
-        self._known = set(self.posted)
+        if key not in self._known:
+            self.posted.append(key)
+            self._known.add(key)
         if target is not None and message_id is not None:
             self.targets[str(message_id)] = target
             while len(self.targets) > REPLY_TARGET_LIMIT:
                 self.targets.pop(next(iter(self.targets)))
         self.save()
+
+    def retain(self, keys):
+        """Forget posted keys for items no longer unseen, so the list stays the size of the queue."""
+        kept = [key for key in self.posted if key in keys]
+        if len(kept) != len(self.posted):
+            self.posted = kept
+            self._known = set(kept)
+            self.save()
 
     def target(self, message_id):
         return self.targets.get(str(message_id))
@@ -256,21 +263,32 @@ class BridgeCore:
 
         Goals follow next_before; inbox mentions and notices follow next_inbox_offset.
         Tasks and reviews come from the first page only, as the server returns them there.
+        Each poll drains both cursors, so items past any page count are reached. A cursor
+        that does not move forward (next_before must fall, next_inbox_offset must rise)
+        ends that walk, which keeps a misbehaving server from looping the bridge.
         """
         first = self.call("/api/unseen")
         collected = {section: list(first.get(section) or []) for section in
                      ("goals", "tasks", "reviews", "mentions", "notices")}
-        before, pages = first.get("next_before"), 1
-        while before is not None and pages < MAX_UNSEEN_PAGES:
-            page = self.call(f"/api/unseen?before={int(before)}")
+        before, last = first.get("next_before"), None
+        while before is not None:
+            before = int(before)
+            if last is not None and before >= last:
+                LOG.warning("Stopped reading goals: next_before %s did not move past %s.", before, last)
+                break
+            page = self.call(f"/api/unseen?before={before}")
             collected["goals"].extend(page.get("goals") or [])
-            before, pages = page.get("next_before"), pages + 1
-        offset, pages = first.get("next_inbox_offset"), 1
-        while offset is not None and pages < MAX_UNSEEN_PAGES:
-            page = self.call(f"/api/unseen?inbox_offset={int(offset)}")
+            before, last = page.get("next_before"), before
+        offset, last = first.get("next_inbox_offset"), None
+        while offset is not None:
+            offset = int(offset)
+            if offset <= 0 or (last is not None and offset <= last):
+                LOG.warning("Stopped reading the inbox: next_inbox_offset %s did not move past %s.", offset, last)
+                break
+            page = self.call(f"/api/unseen?inbox_offset={offset}")
             for section in ("mentions", "notices"):
                 collected[section].extend(page.get(section) or [])
-            offset, pages = page.get("next_inbox_offset"), pages + 1
+            offset, last = page.get("next_inbox_offset"), offset
         return collected
 
     def pending_posts(self):
@@ -298,6 +316,7 @@ class BridgeCore:
                 posts.append((canonical_key(section, item),
                               f"{item.get('type', section[:-1]).title()}{author}: {plain(item.get('title'))} "
                               f"{self.link(item.get('url'))}{excerpt}", reply_target(item)))
+        self.state.retain({key for key, _, _ in posts})
         pending, keys = [], set()
         for key, text, target in posts:
             if key in keys or self.state.seen(key):
