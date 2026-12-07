@@ -287,7 +287,8 @@ DEFAULT_SKILL_DETAIL = obj({"skill": obj({
     "id": enum("default"), "title": STRING, "description": STRING, "markdown": STRING,
     "tags": array(STRING), "revision": ID, "can_manage": BOOLEAN,
 })}, ("skill",))
-WEBHOOK_EVENT = enum("mention", "task_assigned", "goal_submitted", "goal_directed", "review_requested", "issue_assigned")
+WEBHOOK_EVENT = enum("mention", "task_assigned", "goal_submitted", "goal_directed", "review_requested", "issue_assigned",
+                     "direction_requested", "direction_answered")
 WEBHOOKS = obj({"webhooks": array(obj({
     "id": ID, "revision": ID, "destination": STRING, "provider": enum("discord", "slack", "https"),
     "events": array(WEBHOOK_EVENT), "failures": COUNT, "enabled": BOOLEAN, "last_delivery": nullable(COUNT),

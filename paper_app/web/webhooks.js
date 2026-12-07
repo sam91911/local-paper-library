@@ -13,6 +13,8 @@
     goal_directed: "Goal directed",
     review_requested: "Review requested",
     issue_assigned: "Project issue assigned",
+    direction_requested: "Direction requested from me",
+    direction_answered: "My direction request answered",
   };
   const providers = {discord: "Discord", slack: "Slack", https: "HTTPS"};
 

@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from . import accounts, agent_goals, findings, projects, reviews, sharing, skills
+from . import accounts, agent_goals, findings, projects, reviews, sharing, skills, webhooks
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS direction_requests (
@@ -117,11 +117,13 @@ def create(db, viewer, data, now):
             raise sharing.EditConflict("This goal already has an open direction request.")
         attention = record["attention"]
         db.execute("UPDATE agent_goals SET attention='direction' WHERE id=?", (source_id,))
-    return db.execute("""INSERT INTO direction_requests
+    request_id = db.execute("""INSERT INTO direction_requests
         (author_id,recipient_id,source_kind,source_id,question,options,previous_attention,created,updated)
         VALUES (?,?,?,?,?,?,?,?,?) RETURNING id""",
         (viewer["id"], recipient["id"], kind, source_id, question, json.dumps(options), attention, now, now)
     ).fetchone()[0]
+    webhooks.enqueue(db, recipient["id"], "direction_requested", "direction", request_id)
+    return request_id
 
 
 def update(db, viewer, data):
@@ -159,6 +161,9 @@ def update(db, viewer, data):
         db.execute("""UPDATE direction_requests SET status=?,answer=?,selected_option=?,answered_by=?,
                       revision=revision+1,updated=? WHERE id=?""",
                    (status, answer, option, answered_by, now, request_id))
+        if action == "answer" and row["source_kind"] != "goal":
+            # A goal answer already sends goal_directed to the agent.
+            webhooks.enqueue(db, row["author_id"], "direction_answered", "direction", request_id)
     else:
         raise ValueError("Choose create, answer, or withdraw.")
     return {"request": read(db, viewer, request_id=request_id)[0]}

@@ -116,6 +116,29 @@ class NotificationWebhookTests(unittest.TestCase):
             ("issue_assigned", f"{ORIGIN}/project-issues?project_id={project}&id={issue}"),
         ])
 
+    def test_direction_request_events_follow_current_state(self):
+        self.create(events=("direction_requested",))
+        self.create(user="worker", events=("direction_answered", "goal_directed"))
+        task = self.api("/api/tasks", {"title": "Pick run", "assignee": "worker"})["id"]
+        def ask(**source):
+            return self.api("/api/direction-requests", {"action": "create", "recipient": "owner",
+                            "question": "Which run?", "options": ["A", "B"], **source}, user="worker")["request"]
+        first, withdrawn = ask(source_kind="task", source_id=task), ask(source_kind="task", source_id=task)
+        self.api("/api/direction-requests", {"action": "withdraw", "id": withdrawn["id"], "revision": 1}, user="worker")
+        link = f"{ORIGIN}/?direction={first['id']}#direction-{first['id']}"
+        self.assertEqual([(event, url) for _, event, url in self.drain()], [("direction_requested", link)])
+        self.api("/api/direction-requests", {"action": "answer", "id": first["id"], "revision": 1, "option": "B"})
+        self.assertEqual([(event, url) for _, event, url in self.drain()], [("direction_answered", link)])
+        goal = self.api("/api/agent-goals", {"action": "create", "request_id": uuid4().hex,
+                        "agent": "worker", "objective": "Run pilot",
+                        "acceptance_criteria": "Record timing"})["goal"]
+        goal = self.api("/api/agent-goals", {"action": "start", "id": goal["id"], "revision": goal["revision"],
+                        "request_id": uuid4().hex}, user="worker")["goal"]
+        on_goal = ask(source_kind="goal", source_id=goal["id"])
+        self.assertEqual([event for _, event, _ in self.drain()], ["direction_requested"])
+        self.api("/api/direction-requests", {"action": "answer", "id": on_goal["id"], "revision": 1, "option": "A"})
+        self.assertEqual([event for _, event, _ in self.drain()], ["goal_directed"])
+
     def test_endpoint_validation_and_formatting(self):
         for url in ("http://example.org/path", "https://127.0.0.1/x", "https://[::1]/x",
                     "https://user@example.org/x", "https://example.org/x#fragment"):

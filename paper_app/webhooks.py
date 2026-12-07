@@ -20,6 +20,8 @@ EVENTS = {
     "goal_directed": "Your goal received direction",
     "review_requested": "A review was requested",
     "issue_assigned": "A project issue was assigned to you",
+    "direction_requested": "An agent asked you for direction",
+    "direction_answered": "Your direction request was answered",
 }
 MAX_FAILURES = 5
 SCHEMA = (
@@ -202,7 +204,7 @@ def enqueue(db, account_id, event, kind, target_id, *, due=None):
 
 
 def visible_path(db, viewer, event, target_kind, item_id):
-    from . import agent_goals, mentions, projects, reviews
+    from . import agent_goals, direction_requests, mentions, projects, reviews
 
     if event == "test":
         return "/"
@@ -216,6 +218,11 @@ def visible_path(db, viewer, event, target_kind, item_id):
         goal = agent_goals.scoped_rows(db, viewer, goal_id=item_id).fetchone()
         if goal and not agent_goals.summary(db, viewer, goal)["source_unavailable"]:
             return f"/agent-goals?id={item_id}"
+    elif event in ("direction_requested", "direction_answered"):
+        request = next(iter(direction_requests.read(db, viewer, request_id=item_id)), None)
+        wanted = ("open", True) if event == "direction_requested" else ("answered", False)
+        if request and (request["status"], request["for_you"]) == wanted:
+            return f"/?direction={item_id}#direction-{item_id}"
     elif event == "issue_assigned":
         row = db.execute("""SELECT project_id FROM project_issues
                             WHERE id=? AND assignee_id=? AND deleted_at IS NULL AND status='open'""",
