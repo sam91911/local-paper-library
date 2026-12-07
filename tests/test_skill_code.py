@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 import time
 import unittest
@@ -115,6 +116,27 @@ class SkillCodeTests(unittest.TestCase):
         self.assertNotIn("input", reader["runs"][0])
         self.assertEqual(self.send(f"{skill_code.RUNS}?skill_id={self.skill_id}", "owner")[1]["runs"], [])
 
+    def test_revoking_a_revision_cancels_only_its_running_runs(self):
+        first = self.publish()
+        second = self.publish(revision=first["revision"])
+        run_ids = []
+        for revision, caller in ((first, "caller"), (second, "approver")):
+            self.assertEqual(self.approval(revision)[0], 200)
+            status, run = self.submit(revision, caller)
+            self.assertEqual(status, 200, run)
+            with library.connect(self.db_path) as db:
+                database.begin(db, write=True)
+                self.assertEqual(skill_worker.claim(db, self.config)[0], run["id"])
+            run_ids.append(run["id"])
+
+        self.assertEqual(self.approval(first, action="revoke")[1]["approval"], "revoked")
+        with library.connect(self.db_path) as db:
+            rows = db.execute("SELECT id,status,cancel_requested FROM skill_runs ORDER BY id").fetchall()
+        self.assertEqual([tuple(row) for row in rows], [
+            (run_ids[0], "running", 1),
+            (run_ids[1], "running", 0),
+        ])
+
     def test_worker_runs_approved_queue_and_keeps_result_private(self):
         revision = self.publish()
         self.assertEqual(self.approval(revision)[0], 200)
@@ -173,10 +195,31 @@ class SkillCodeTests(unittest.TestCase):
                      "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65532:65532",
                      "--pull=never", "--env-host=false", "--http-proxy=false", "--ipc=none"):
             self.assertIn(flag, argv)
+        self.assertFalse(any(arg.startswith("--userns") for arg in argv))
         self.assertEqual(argv[argv.index("--memory") + 1], argv[argv.index("--memory-swap") + 1])
         self.assertEqual(argv[argv.index("--volume") + 1], "/tmp/private:/skill:ro,Z")
         self.assertEqual(argv[argv.index("--pids-limit") + 1], "64")
         self.assertIn("/outputs:rw,noexec,nosuid,nodev,mode=1777,size=16m", argv)
+
+    def test_bundle_has_readable_files_behind_a_private_parent(self):
+        spec = skill_code.validate_manifest(self.publish_params["manifest"], self.config)
+
+        def check_launch(argv, **kwargs):
+            volume = argv[argv.index("--volume") + 1]
+            folder = Path(volume.removesuffix(":/skill:ro,Z"))
+            self.assertEqual(stat.S_IMODE(folder.parent.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o755)
+            for filename in ("bundle", "manifest.json", "input.json", "runner.py"):
+                self.assertEqual(stat.S_IMODE((folder / filename).stat().st_mode), 0o644)
+            self.assertEqual((folder / "input.json").read_text(encoding="utf-8"), '{"name":"private"}')
+            raise FileNotFoundError("Podman fixture")
+
+        with patch.object(skill_worker.subprocess, "Popen", side_effect=check_launch) as launch:
+            with self.assertRaisesRegex(FileNotFoundError, "Podman fixture"):
+                skill_worker.supervise("podman", {}, "test", spec, b"bundle", '{"name":"private"}', lambda: False)
+            self.assertEqual(skill_worker.supervise("podman", {}, "test", spec, b"bundle", "{}", lambda: True),
+                             ("killed", {}))
+            launch.assert_called_once()
 
 
 @unittest.skipUnless(shutil.which("podman"), "Podman is missing")

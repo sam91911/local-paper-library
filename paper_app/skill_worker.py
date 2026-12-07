@@ -55,7 +55,7 @@ def command(podman, name, bundle, manifest):
         podman, "--remote=false", f"--default-mounts-file={os.devnull}", f"--hooks-dir={bundle / 'hooks'}",
         "run", "--name", name, "--pull=never", "--network=none", "--read-only", "--pid=private",
         "--read-only-tmpfs=false", "--image-volume=ignore", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-        "--userns=keep-id:uid=65532,gid=65532", "--user=65532:65532", "--ipc=none", "--no-hosts",
+        "--user=65532:65532", "--ipc=none", "--no-hosts",
         "--pids-limit", str(limit["pids"]), "--cpus", str(limit["cpu_millis"] / 1000),
         "--memory", f"{limit['memory_mib']}m", "--memory-swap", f"{limit['memory_mib']}m",
         "--timeout", str(limit["seconds"] + 2), "--http-proxy=false", "--env-host=false",
@@ -77,12 +77,20 @@ def supervise(podman, env, name, spec, payload, input_json, cancelled):
     limits = spec["limits"]
     response_limit = 4 * ((limits["output_mib"] * 1024 * 1024 + 2) // 3) + 16 * LOG_CAP
     with tempfile.TemporaryDirectory(prefix="paper-skill-") as folder:
-        bundle = Path(folder)
+        # Only the server can traverse the private parent. Mount the child so
+        # the container's subordinate UID can read its files through /skill.
+        bundle = Path(folder) / "mount"
+        bundle.mkdir()
         (bundle / "hooks").mkdir()
         (bundle / "bundle").write_bytes(payload)
         (bundle / "manifest.json").write_text(skill_code.canonical(spec), encoding="utf-8")
         (bundle / "input.json").write_text(input_json, encoding="utf-8")
         shutil.copyfile(Path(__file__).with_name("skill_sandbox_main.py"), bundle / "runner.py")
+        for filename in ("bundle", "manifest.json", "input.json", "runner.py"):
+            (bundle / filename).chmod(0o644)
+        bundle.chmod(0o755)
+        if cancelled():
+            return "killed", {}
         with subprocess.Popen(command(podman, name, bundle, spec), env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
             captured = {}

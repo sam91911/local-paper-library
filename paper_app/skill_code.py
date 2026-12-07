@@ -224,6 +224,8 @@ def approve(db, account, data, *, revoke=False):
         db.execute("UPDATE skill_code_revisions SET revoked=1 WHERE skill_id=? AND revision=?", (skill_id, revision))
         db.execute("UPDATE skill_runs SET status='killed' WHERE skill_id=? AND revision=? AND status='queued'",
                    (skill_id, revision))
+        db.execute("UPDATE skill_runs SET cancel_requested=1 WHERE skill_id=? AND revision=? AND status='running'",
+                   (skill_id, revision))
     else:
         db.execute("UPDATE skill_code_revisions SET revoked=0,approver_id=? WHERE skill_id=? AND revision=?",
                    (account["id"], skill_id, revision))
