@@ -82,16 +82,18 @@ def load_config(path):
 class BridgeState:
     """Remember posted item versions and which Discord message bridged which item.
 
-    Each posted key keeps the time it was last confirmed in the unseen queue. A key is
-    forgotten only after it has been missing from every poll for POSTED_RETENTION_SECONDS.
-    One offset-paged scan can skip an item that shifts between requests, so a single
-    absence never proves the item left the queue.
+    A posted key is forgotten only after it has been missing from every complete poll for
+    POSTED_RETENTION_SECONDS, counted from the first complete poll that missed it. One
+    offset-paged scan can skip an item that shifts between requests, and the bridge may
+    have been stopped for longer than the window, so neither a single absence nor the time
+    since the key was last seen proves the item left the queue.
     """
 
     def __init__(self, path, *, clock=time.time):
         self.path = Path(path)
         self.clock = clock
-        self.posted = {}
+        self.posted = set()
+        self.absent = {}
         self.targets = {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -100,12 +102,15 @@ class BridgeState:
         except (OSError, ValueError) as error:
             raise ConfigError(f"Could not read the bridge state file {self.path}: {error}") from error
         posted = data.get("posted")
-        if isinstance(posted, list):  # Earlier state files stored a bare list of keys.
-            now = self.clock()
-            self.posted = {key: now for key in posted if isinstance(key, str)}
-        elif isinstance(posted, dict):
-            self.posted = {key: float(stamp) for key, stamp in posted.items()
-                           if isinstance(key, str) and isinstance(stamp, (int, float))}
+        # Earlier state files stored a key list or a map of keys to last-seen times. Both
+        # load with every key treated as present, so absence is measured from now on.
+        if isinstance(posted, (list, dict)):
+            self.posted = {key for key in posted if isinstance(key, str)}
+        absent = data.get("absent")
+        if isinstance(absent, dict):
+            self.absent = {key: float(stamp) for key, stamp in absent.items()
+                           if key in self.posted and isinstance(stamp, (int, float))
+                           and not isinstance(stamp, bool)}
         if isinstance(data.get("targets"), dict):
             self.targets = {str(key): value for key, value in data["targets"].items() if isinstance(value, dict)}
 
@@ -113,21 +118,33 @@ class BridgeState:
         return key in self.posted
 
     def record(self, key, message_id, target):
-        self.posted[key] = self.clock()
+        self.posted.add(key)
+        self.absent.pop(key, None)
         if target is not None and message_id is not None:
             self.targets[str(message_id)] = target
             while len(self.targets) > REPLY_TARGET_LIMIT:
                 self.targets.pop(next(iter(self.targets)))
         self.save()
 
-    def retain(self, keys):
-        """Refresh keys still in the queue; forget keys missing for longer than the retention window."""
+    def retain(self, keys, *, complete=True):
+        """Update absences after a poll that returned keys.
+
+        Keys the poll returned are present again. After a complete poll, a posted key it
+        did not return is marked absent from now unless already absent, and keys absent
+        for longer than the retention window are forgotten. An incomplete poll only
+        clears absences.
+        """
         now = self.clock()
-        cutoff = now - POSTED_RETENTION_SECONDS
-        kept = {key: (now if key in keys else stamp) for key, stamp in self.posted.items()
-                if key in keys or stamp >= cutoff}
-        if kept != self.posted:
-            self.posted = kept
+        absent = {key: stamp for key, stamp in self.absent.items() if key not in keys}
+        posted = set(self.posted)
+        if complete:
+            for key in posted - set(keys):
+                absent.setdefault(key, now)
+            expired = {key for key, stamp in absent.items() if now - stamp > POSTED_RETENTION_SECONDS}
+            posted -= expired
+            absent = {key: stamp for key, stamp in absent.items() if key not in expired}
+        if posted != self.posted or absent != self.absent:
+            self.posted, self.absent = posted, absent
             self.save()
 
     def target(self, message_id):
@@ -135,7 +152,7 @@ class BridgeState:
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"posted": self.posted, "targets": self.targets}).encode("utf-8")
+        payload = json.dumps({"posted": sorted(self.posted), "absent": self.absent, "targets": self.targets}).encode("utf-8")
         handle, temporary = tempfile.mkstemp(prefix=".discord-bridge-", dir=self.path.parent)
         try:
             with os.fdopen(handle, "wb") as stream:
@@ -276,16 +293,19 @@ class BridgeCore:
         Tasks and reviews come from the first page only, as the server returns them there.
         Each poll drains both cursors, so items past any page count are reached. A cursor
         that does not move forward (next_before must fall, next_inbox_offset must rise)
-        ends that walk, which keeps a misbehaving server from looping the bridge.
+        ends that walk, which keeps a misbehaving server from looping the bridge, and marks
+        the scan incomplete so it starts no absence windows.
         """
         first = self.call("/api/unseen")
         collected = {section: list(first.get(section) or []) for section in
                      ("goals", "tasks", "reviews", "mentions", "notices")}
+        collected["complete"] = True
         before, last = first.get("next_before"), None
         while before is not None:
             before = int(before)
             if last is not None and before >= last:
                 LOG.warning("Stopped reading goals: next_before %s did not move past %s.", before, last)
+                collected["complete"] = False
                 break
             page = self.call(f"/api/unseen?before={before}")
             collected["goals"].extend(page.get("goals") or [])
@@ -295,6 +315,7 @@ class BridgeCore:
             offset = int(offset)
             if offset <= 0 or (last is not None and offset <= last):
                 LOG.warning("Stopped reading the inbox: next_inbox_offset %s did not move past %s.", offset, last)
+                collected["complete"] = False
                 break
             page = self.call(f"/api/unseen?inbox_offset={offset}")
             for section in ("mentions", "notices"):
@@ -327,7 +348,7 @@ class BridgeCore:
                 posts.append((canonical_key(section, item),
                               f"{item.get('type', section[:-1]).title()}{author}: {plain(item.get('title'))} "
                               f"{self.link(item.get('url'))}{excerpt}", reply_target(item)))
-        self.state.retain({key for key, _, _ in posts})
+        self.state.retain({key for key, _, _ in posts}, complete=unseen["complete"])
         pending, keys = [], set()
         for key, text, target in posts:
             if key in keys or self.state.seen(key):

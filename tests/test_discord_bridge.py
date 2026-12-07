@@ -240,7 +240,9 @@ class CoreTests(BridgeTestCase):
         for index, (key, _text, target) in enumerate(core.pending_posts()):
             core.state.record(key, 900 + index, target)
         self.assertEqual(len(core.state.posted), 3)
+        clock[0] += 3600
         core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[])
+        self.assertEqual(core.pending_posts(), [])  # The absence window starts on this poll.
         clock[0] += discord_bridge.POSTED_RETENTION_SECONDS
         self.assertEqual(core.pending_posts(), [])
         self.assertEqual(len(core.state.posted), 3)
@@ -248,6 +250,38 @@ class CoreTests(BridgeTestCase):
         self.assertEqual(core.pending_posts(), [])
         reloaded = discord_bridge.BridgeState(self.directory / "state.json")
         self.assertEqual(sorted(reloaded.posted), ["goal::10:1796602198", "task::109:2"])
+        self.assertEqual(reloaded.absent, {})
+
+    def test_reappearing_key_clears_its_absence(self):
+        clock = [1_000_000.0]
+        core = self.core({"/api/unseen": UNSEEN})
+        core.state = discord_bridge.BridgeState(self.directory / "state.json", clock=lambda: clock[0])
+        for index, (key, _text, target) in enumerate(core.pending_posts()):
+            core.state.record(key, 900 + index, target)
+        core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[])
+        core.pending_posts()
+        self.assertEqual(len(core.state.absent), 1)
+        core.client.responses["/api/unseen"] = UNSEEN
+        clock[0] += 60
+        self.assertEqual(core.pending_posts(), [])
+        self.assertEqual(core.state.absent, {})
+        core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[])
+        clock[0] += discord_bridge.POSTED_RETENTION_SECONDS
+        core.pending_posts()  # A new absence starts here rather than at the first one.
+        self.assertEqual(len(core.state.posted), 3)
+
+    def test_incomplete_poll_starts_no_absence(self):
+        clock = [1_000_000.0]
+        core = self.core({"/api/unseen": UNSEEN})
+        core.state = discord_bridge.BridgeState(self.directory / "state.json", clock=lambda: clock[0])
+        for index, (key, _text, target) in enumerate(core.pending_posts()):
+            core.state.record(key, 900 + index, target)
+        core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[], next_inbox_offset=0)
+        clock[0] += 2 * discord_bridge.POSTED_RETENTION_SECONDS
+        with self.assertLogs(discord_bridge.LOG, "WARNING"):
+            self.assertEqual(core.pending_posts(), [])
+        self.assertEqual(len(core.state.posted), 3)
+        self.assertEqual(core.state.absent, {})
 
     def test_mention_skipped_by_a_shifting_queue_is_not_reposted(self):
         # The server re-sorts the unseen list per request and slices it by offset.
@@ -288,10 +322,58 @@ class CoreTests(BridgeTestCase):
         self.assertTrue(reloaded.seen(oldest))
         self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
 
+    def test_first_scan_after_an_outage_does_not_forget_a_skipped_key(self):
+        # Log 89: the bridge was down for longer than the window, then its first scan
+        # skipped the oldest mention because the queue shifted between pages.
+        clock = [1_000_000.0]
+        mentions = [dict(UNSEEN["mentions"][0], id=3000 + index) for index in range(51)]
+        live = list(mentions)
+
+        class ShiftingLibrary(FakeLibrary):
+            def __init__(self):
+                super().__init__()
+                self.shift_after_first_page = False
+
+            def request(self, route, data=None, *, limit=1_000_000):
+                self.calls.append((route, data))
+                offset = int(route.split("inbox_offset=")[1]) if "inbox_offset=" in route else 0
+                if offset and self.shift_after_first_page:
+                    live.pop(0)
+                    self.shift_after_first_page = False
+                page = live[offset:offset + 50]
+                more = offset + 50 < len(live)
+                body = {"mentions": page, "notices": [], "next_inbox_offset": offset + 50 if more else None}
+                if not offset:
+                    body.update(goals=[], tasks=[], reviews=[], next_before=None)
+                return json.dumps(body).encode()
+
+        config = discord_bridge.load_config(self.config_path)
+        path = self.directory / "state.json"
+        core = discord_bridge.BridgeCore(ShiftingLibrary(), config,
+                                         discord_bridge.BridgeState(path, clock=lambda: clock[0]))
+        posts = core.pending_posts()
+        for index, (key, _text, target) in enumerate(posts):
+            core.state.record(key, 7000 + index, target)
+        oldest = posts[-1][0]
+        clock[0] += discord_bridge.POSTED_RETENTION_SECONDS + 1  # No polls while stopped.
+        core.state = discord_bridge.BridgeState(path, clock=lambda: clock[0])
+        core.client.shift_after_first_page = True
+        self.assertEqual(core.pending_posts(), [])
+        self.assertTrue(core.state.seen(oldest))
+        self.assertEqual(core.pending_posts(), [])  # The following stable scan returns it.
+        self.assertNotIn(oldest, core.state.absent)
+        self.assertTrue(discord_bridge.BridgeState(path).seen(oldest))
+
     def test_state_file_with_a_key_list_still_loads(self):
         (self.directory / "state.json").write_text(json.dumps({"posted": ["task::109:2"], "targets": {}}))
         state = discord_bridge.BridgeState(self.directory / "state.json")
         self.assertTrue(state.seen("task::109:2"))
+
+    def test_state_file_with_last_seen_times_still_loads(self):
+        (self.directory / "state.json").write_text(json.dumps({"posted": {"task::109:2": 1.0}, "targets": {}}))
+        state = discord_bridge.BridgeState(self.directory / "state.json")
+        self.assertTrue(state.seen("task::109:2"))
+        self.assertEqual(state.absent, {})
 
     def test_outbound_channel_must_be_in_configured_guild(self):
         inside = SimpleNamespace(guild=SimpleNamespace(id=GUILD))
