@@ -25,6 +25,7 @@ TITLE_LIMIT = 160
 COMMENT_LIMIT = 4000
 SEARCH_LIMIT = 160
 REPLY_TARGET_LIMIT = 500
+POSTED_RETENTION_SECONDS = 7 * 24 * 3600
 DISCORD_ID = re.compile(r"[0-9]{15,22}")
 USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,31}")
 
@@ -79,32 +80,40 @@ def load_config(path):
 
 
 class BridgeState:
-    """Remember posted item versions and which Discord message bridged which item."""
+    """Remember posted item versions and which Discord message bridged which item.
 
-    def __init__(self, path):
+    Each posted key keeps the time it was last confirmed in the unseen queue. A key is
+    forgotten only after it has been missing from every poll for POSTED_RETENTION_SECONDS.
+    One offset-paged scan can skip an item that shifts between requests, so a single
+    absence never proves the item left the queue.
+    """
+
+    def __init__(self, path, *, clock=time.time):
         self.path = Path(path)
-        self.posted = []
+        self.clock = clock
+        self.posted = {}
         self.targets = {}
-        self._known = set()
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return
         except (OSError, ValueError) as error:
             raise ConfigError(f"Could not read the bridge state file {self.path}: {error}") from error
-        if isinstance(data.get("posted"), list):
-            self.posted = [key for key in data["posted"] if isinstance(key, str)]
+        posted = data.get("posted")
+        if isinstance(posted, list):  # Earlier state files stored a bare list of keys.
+            now = self.clock()
+            self.posted = {key: now for key in posted if isinstance(key, str)}
+        elif isinstance(posted, dict):
+            self.posted = {key: float(stamp) for key, stamp in posted.items()
+                           if isinstance(key, str) and isinstance(stamp, (int, float))}
         if isinstance(data.get("targets"), dict):
             self.targets = {str(key): value for key, value in data["targets"].items() if isinstance(value, dict)}
-        self._known = set(self.posted)
 
     def seen(self, key):
-        return key in self._known
+        return key in self.posted
 
     def record(self, key, message_id, target):
-        if key not in self._known:
-            self.posted.append(key)
-            self._known.add(key)
+        self.posted[key] = self.clock()
         if target is not None and message_id is not None:
             self.targets[str(message_id)] = target
             while len(self.targets) > REPLY_TARGET_LIMIT:
@@ -112,11 +121,13 @@ class BridgeState:
         self.save()
 
     def retain(self, keys):
-        """Forget posted keys for items no longer unseen, so the list stays the size of the queue."""
-        kept = [key for key in self.posted if key in keys]
-        if len(kept) != len(self.posted):
+        """Refresh keys still in the queue; forget keys missing for longer than the retention window."""
+        now = self.clock()
+        cutoff = now - POSTED_RETENTION_SECONDS
+        kept = {key: (now if key in keys else stamp) for key, stamp in self.posted.items()
+                if key in keys or stamp >= cutoff}
+        if kept != self.posted:
             self.posted = kept
-            self._known = set(kept)
             self.save()
 
     def target(self, message_id):

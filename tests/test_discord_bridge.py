@@ -233,15 +233,65 @@ class CoreTests(BridgeTestCase):
         self.assertEqual([key for key, _, _ in core.pending_posts()], [posts[-1][0]])
         self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
 
-    def test_posted_keys_are_forgotten_once_items_leave_the_queue(self):
+    def test_posted_keys_are_kept_until_absent_for_the_retention_window(self):
+        clock = [1_000_000.0]
         core = self.core({"/api/unseen": UNSEEN})
+        core.state = discord_bridge.BridgeState(self.directory / "state.json", clock=lambda: clock[0])
         for index, (key, _text, target) in enumerate(core.pending_posts()):
             core.state.record(key, 900 + index, target)
         self.assertEqual(len(core.state.posted), 3)
         core.client.responses["/api/unseen"] = dict(UNSEEN, mentions=[])
+        clock[0] += discord_bridge.POSTED_RETENTION_SECONDS
+        self.assertEqual(core.pending_posts(), [])
+        self.assertEqual(len(core.state.posted), 3)
+        clock[0] += 1
         self.assertEqual(core.pending_posts(), [])
         reloaded = discord_bridge.BridgeState(self.directory / "state.json")
         self.assertEqual(sorted(reloaded.posted), ["goal::10:1796602198", "task::109:2"])
+
+    def test_mention_skipped_by_a_shifting_queue_is_not_reposted(self):
+        # The server re-sorts the unseen list per request and slices it by offset.
+        mentions = [dict(UNSEEN["mentions"][0], id=2000 + index) for index in range(51)]
+        live = list(mentions)
+
+        class ShiftingLibrary(FakeLibrary):
+            def __init__(self):
+                super().__init__()
+                self.shift_after_first_page = False
+
+            def request(self, route, data=None, *, limit=1_000_000):
+                self.calls.append((route, data))
+                offset = int(route.split("inbox_offset=")[1]) if "inbox_offset=" in route else 0
+                if offset and self.shift_after_first_page:
+                    live.pop(0)  # The newest mention is marked seen between the two requests.
+                    self.shift_after_first_page = False
+                page = live[offset:offset + 50]
+                more = offset + 50 < len(live)
+                body = {"mentions": page, "notices": [], "next_inbox_offset": offset + 50 if more else None}
+                if not offset:
+                    body.update(goals=[], tasks=[], reviews=[], next_before=None)
+                return json.dumps(body).encode()
+
+        config = discord_bridge.load_config(self.config_path)
+        core = discord_bridge.BridgeCore(ShiftingLibrary(), config,
+                                         discord_bridge.BridgeState(self.directory / "state.json"))
+        posts = core.pending_posts()
+        self.assertEqual(len(posts), 51)
+        for index, (key, _text, target) in enumerate(posts):
+            core.state.record(key, 5000 + index, target)
+        oldest = posts[-1][0]
+        core.client.shift_after_first_page = True
+        self.assertEqual(core.pending_posts(), [])
+        self.assertTrue(core.state.seen(oldest))
+        self.assertEqual(core.pending_posts(), [])
+        reloaded = discord_bridge.BridgeState(self.directory / "state.json")
+        self.assertTrue(reloaded.seen(oldest))
+        self.assertTrue(all(route != "/api/inbox" for route, _ in core.client.calls))
+
+    def test_state_file_with_a_key_list_still_loads(self):
+        (self.directory / "state.json").write_text(json.dumps({"posted": ["task::109:2"], "targets": {}}))
+        state = discord_bridge.BridgeState(self.directory / "state.json")
+        self.assertTrue(state.seen("task::109:2"))
 
     def test_outbound_channel_must_be_in_configured_guild(self):
         inside = SimpleNamespace(guild=SimpleNamespace(id=GUILD))
